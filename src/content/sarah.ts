@@ -51,7 +51,4 @@ export const sarahContent = {
       'Perché dici che oggi Terminator è noioso?',
     ],
   },
-
-  sealNote:
-    'Agente Cora sigillata su DeepSeek: lavora solo con la propria memoria dedicata alla saga e all’evento, senza accesso a strumenti esterni o dati privati.',
 }

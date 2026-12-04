@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ArrowLeft, Calendar, Check, Copy, ExternalLink, MapPin, Shield, Ticket } from 'lucide-react'
+import { ArrowLeft, Calendar, Check, Copy, ExternalLink, MapPin, Ticket } from 'lucide-react'
 import { Header, Footer } from '@/components/sections'
 import { PageMeta } from '@/components/PageMeta'
 import { sarahContent as t } from '@/content/sarah'
@@ -187,12 +187,6 @@ const Sarah = () => {
                   </Link>
                 </div>
               </div>
-
-              {/* Nota isolamento */}
-              <p className="flex items-start gap-2 text-xs text-muted-foreground leading-relaxed">
-                <Shield className="w-4 h-4 text-neon-green shrink-0 mt-0.5" />
-                <span>{t.sealNote}</span>
-              </p>
             </aside>
           </div>
         </div>
