@@ -928,3 +928,265 @@ test("sarah-live embedAutoSync toggle and native $CORA_API/embed/messages sync +
   assert.equal(st2.state.audience[0].sarahChatReply, "Solo se glielo impedisce chi tiene la spina.");
   assert.ok(embedPollCalls >= 3);
 });
+
+test("embed deletion reconciliation removes deleted Cora conversations without touching live-public/manual items, and public stage-only queue works with AUTO-SYNC", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-reconcile-"));
+  const t1 = Date.now() - 5000;
+  const t2 = Date.now() - 3000;
+  let mockMessages = [
+    { id: "em_1", visitor: "v1", name: "Alice", role: "visitor", content: "Prima domanda su Skynet", at: t1 },
+    { id: "em_1r", visitor: "v1", name: "Alice", role: "agent", content: "Risposta in chat 1", at: t1 + 500 },
+    { id: "em_2", visitor: "v2", name: "Bruno", role: "visitor", content: "Seconda domanda su Cameron", at: t2 },
+  ];
+
+  const coraMock = await startMockServer(async (req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/embed/messages") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(
+        JSON.stringify({
+          embed: u.searchParams.get("embed"),
+          agent: { id: "ag_sarah", name: "Sarah Connor" },
+          messages: mockMessages,
+        })
+      );
+    }
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "not found" }));
+  });
+
+  const app = createSarahLiveApp({
+    dataDir,
+    password: "pass-reconcile",
+    coraApi: coraMock.url,
+    embedToken: "e2jyuVd9GHKM4fxwi6fBXQ5F",
+    enablePoller: false,
+    publicRateLimitMax: 2,
+  });
+  const url = await new Promise((r) => app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`)));
+  t.after(async () => {
+    await app.close();
+    await coraMock.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const login = await fetch(`${url}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "pass-reconcile" }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  // 1. Initial sync imports both embed questions
+  const s1 = await (await fetch(`${url}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(s1.ok, true);
+  assert.equal(s1.imported, 2);
+  assert.equal(s1.removed, 0);
+  assert.equal(s1.audience.length, 2);
+
+  // 2. Public status works without auth & allows glitchsociety.dev CORS (and blocks rogue origins)
+  const pubStatusRes = await fetch(`${url}/api/sarah-live/public/status`, {
+    headers: { Origin: "https://glitchsociety.dev" },
+  });
+  assert.equal(pubStatusRes.status, 200);
+  assert.equal(pubStatusRes.headers.get("access-control-allow-origin"), "https://glitchsociety.dev");
+  assert.equal(pubStatusRes.headers.get("access-control-allow-credentials"), null);
+  const pubStatus = await pubStatusRes.json();
+  assert.equal(pubStatus.liveStageOnly, true);
+  assert.equal(pubStatus.mode, "stage-only");
+
+  const rogueRes = await fetch(`${url}/api/sarah-live/public/status`, {
+    headers: { Origin: "https://evil.example" },
+  });
+  assert.equal(rogueRes.status, 403);
+
+  // 3. Public visitor submits a question directly to Regia (no auth) + Sarah stage-only confirmation
+  const q1Res = await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://glitchsociety.dev" },
+    body: JSON.stringify({ name: "Giulia", question: "Cosa non affideresti mai a un agente AI?" }),
+  });
+  assert.equal(q1Res.status, 201);
+  const q1 = await q1Res.json();
+  assert.equal(q1.ok, true);
+  assert.equal(q1.name, "Giulia");
+  assert.equal(q1.delivered, true);
+
+  // Empty question -> 400; too long -> 400 (note: counts toward rate limit only before validation? Wait - test with fresh or within limit)
+  const q2Res = await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "Seconda domanda live dal pub" }),
+  });
+  assert.equal(q2Res.status, 201);
+  const q2 = await q2Res.json();
+  assert.equal(q2.name, "Pubblico /sarah");
+
+  // 3rd request within window hits rate limit (max=2)
+  const q3Res = await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "Troppo veloce" }),
+  });
+  assert.equal(q3Res.status, 429);
+
+  // Also add one manual Regia question
+  const manualRes = await fetch(`${url}/api/sarah-live/audience`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ name: "Regia", question: "Domanda aggiunta a mano" }),
+  });
+  assert.equal(manualRes.status, 201);
+
+  // 4. Delete one conversation from Cora -> sync removes ONLY em_1
+  mockMessages = [mockMessages[2]];
+  const s2 = await (await fetch(`${url}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(s2.ok, true);
+  assert.equal(s2.imported, 0);
+  assert.equal(s2.removed, 1);
+  assert.equal(s2.audience.some((a) => a.externalId === "em_1"), false);
+  assert.equal(s2.audience.some((a) => a.externalId === "em_2"), true);
+  assert.equal(s2.audience.filter((a) => a.source === "live-public").length, 2);
+  assert.equal(s2.audience.filter((a) => a.source === "manual").length, 1);
+
+  // 5. Delete ALL conversations from Cora -> sync removes all cora-embed items, keeps live-public + manual
+  mockMessages = [];
+  const s3 = await (await fetch(`${url}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(s3.ok, true);
+  assert.equal(s3.removed, 1);
+  assert.equal(s3.audience.filter((a) => a.source === "cora-embed").length, 0);
+  assert.equal(s3.audience.filter((a) => a.source === "live-public").length, 2);
+  assert.equal(s3.audience.filter((a) => a.source === "manual").length, 1);
+
+  // 6. Toggle AUTO-SYNC OFF -> public status switches to embed mode, public/question refuses with 409
+  await fetch(`${url}/api/sarah-live/settings`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ embedAutoSync: false }),
+  });
+  const pubOff = await (await fetch(`${url}/api/sarah-live/public/status`)).json();
+  assert.equal(pubOff.liveStageOnly, false);
+  assert.equal(pubOff.mode, "embed");
+
+  const qOffRes = await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "Non dovrebbe passare in modalita embed" }),
+  });
+  assert.equal(qOffRes.status, 409);
+});
+
+test("cue count reset (single & all), audience full clear with chatEpoch/embedClearedAt, and default glitchsociety.dev CORS for Regia", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-reset-"));
+  const oldMsgAt = Date.now() - 10_000;
+  let mockMessages = [
+    { id: "em_old", visitor: "v1", name: "Vecchio", role: "visitor", content: "Messaggio prima del reset", at: oldMsgAt },
+  ];
+
+  const coraMock = await startMockServer(async (req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/embed/messages") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ embed: u.searchParams.get("embed"), messages: mockMessages }));
+    }
+    res.writeHead(404);
+    res.end("{}");
+  });
+
+  const app = createSarahLiveApp({
+    dataDir,
+    password: "pass-reset",
+    coraApi: coraMock.url,
+    embedToken: "e2jyuVd9GHKM4fxwi6fBXQ5F",
+    enablePoller: false,
+  });
+  const url = await new Promise((r) => app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`)));
+  t.after(async () => {
+    await app.close();
+    await coraMock.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  // Default CORS allows https://glitchsociety.dev with credentials and blocks arbitrary origins
+  const okCors = await fetch(`${url}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Origin: "https://glitchsociety.dev",
+      "X-Forwarded-Proto": "https",
+    },
+    body: JSON.stringify({ password: "pass-reset" }),
+  });
+  assert.equal(okCors.status, 200);
+  assert.equal(okCors.headers.get("access-control-allow-origin"), "https://glitchsociety.dev");
+  assert.equal(okCors.headers.get("access-control-allow-credentials"), "true");
+  assert.match(okCors.headers.get("set-cookie") || "", /SameSite=None/);
+  const cookie = okCors.headers.get("set-cookie").split(";")[0];
+
+  const badCors = await fetch(`${url}/api/sarah-live/auth/status`, {
+    headers: { Origin: "https://rogue.example" },
+  });
+  assert.equal(badCors.status, 403);
+
+  // Speak two cues to bump usedCount
+  const st0 = await (await fetch(`${url}/api/sarah-live/state`, { headers: { Cookie: cookie } })).json();
+  const c0 = st0.state.cues[0].id;
+  const c1 = st0.state.cues[1].id;
+  await fetch(`${url}/api/sarah-live/cues/${c0}/speak`, { method: "POST", headers: { Cookie: cookie } });
+  await fetch(`${url}/api/sarah-live/cues/${c0}/speak`, { method: "POST", headers: { Cookie: cookie } });
+  await fetch(`${url}/api/sarah-live/cues/${c1}/speak`, { method: "POST", headers: { Cookie: cookie } });
+  await fetch(`${url}/api/sarah-live/cues/${c1}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ title: "Custom title preserved" }),
+  });
+
+  // Reset single cue count
+  const rSingle = await (await fetch(`${url}/api/sarah-live/cues/${c0}/reset-count`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(rSingle.cue.usedCount, 0);
+  assert.equal(rSingle.cues.find((c) => c.id === c1).usedCount, 1);
+
+  // Reset all cue counts preserves custom cue edits
+  const rAll = await (await fetch(`${url}/api/sarah-live/cues/reset-counts`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(rAll.cues.every((c) => c.usedCount === 0), true);
+  assert.equal(rAll.cues.find((c) => c.id === c1).title, "Custom title preserved");
+
+  // Import old embed message + submit live public question
+  await fetch(`${url}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } });
+  await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Luca", question: "Domanda prima del reset pubblico" }),
+  });
+  const beforeClear = await (await fetch(`${url}/api/sarah-live/state`, { headers: { Cookie: cookie } })).json();
+  assert.equal(beforeClear.state.audience.length, 2);
+  const epochBefore = (await (await fetch(`${url}/api/sarah-live/public/status`)).json()).chatEpoch;
+
+  // Clear entire public conversation
+  const cleared = await (await fetch(`${url}/api/sarah-live/audience/clear`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.audience.length, 0);
+  assert.equal(cleared.publicChatEpoch, epochBefore + 1);
+
+  const pubAfter = await (await fetch(`${url}/api/sarah-live/public/status`)).json();
+  assert.equal(pubAfter.chatEpoch, epochBefore + 1);
+
+  // Subsequent embed sync must NOT re-import old messages (at <= embedClearedAt)
+  const syncAfterClear = await (await fetch(`${url}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(syncAfterClear.imported, 0);
+  assert.equal(syncAfterClear.audience.length, 0);
+
+  // New embed message arriving AFTER clear IS imported normally
+  mockMessages.push({
+    id: "em_new",
+    visitor: "v2",
+    name: "Elena",
+    role: "visitor",
+    content: "Messaggio nuovo dopo il reset",
+    at: Date.now() + 2000,
+  });
+  const syncNew = await (await fetch(`${url}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(syncNew.imported, 1);
+  assert.equal(syncNew.audience.length, 1);
+  assert.equal(syncNew.audience[0].name, "Elena");
+});

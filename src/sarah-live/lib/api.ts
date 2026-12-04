@@ -10,7 +10,7 @@ import type {
   VoiceOption,
 } from '../types'
 
-function resolveApiOrigin(): string {
+export function resolveApiOrigin(): string {
   const configured = String(import.meta.env.VITE_SARAH_LIVE_API_ORIGIN || '').replace(/\/+$/, '')
   if (configured) return configured
   if (typeof window !== 'undefined') {
@@ -181,6 +181,12 @@ export const api = {
     reqJson<{ ok: boolean; cues: CueItem[]; revision: number }>(`/cues/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   resetCues: () =>
     reqJson<{ cues: CueItem[]; revision: number }>('/cues/reset', { method: 'POST' }),
+  resetAllCueCounts: () =>
+    reqJson<{ cues: CueItem[]; revision: number }>('/cues/reset-counts', { method: 'POST' }),
+  resetCueCount: (id: string) =>
+    reqJson<{ cue: CueItem; cues: CueItem[]; revision: number }>(`/cues/${encodeURIComponent(id)}/reset-count`, {
+      method: 'POST',
+    }),
   speakCue: (id: string) =>
     reqJson<{ cue: CueItem; activeSpeech: ActiveSpeech; revision: number }>(`/cues/${encodeURIComponent(id)}/speak`, {
       method: 'POST',
@@ -202,8 +208,12 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ mode }) }
     ),
   syncAudienceFeed: () =>
-    reqJson<{ ok: boolean; configured: boolean; imported: number; error?: string; audience: AudienceQuestion[]; revision: number }>(
+    reqJson<{ ok: boolean; configured: boolean; imported: number; removed?: number; error?: string; audience: AudienceQuestion[]; revision: number }>(
       '/audience/sync',
       { method: 'POST' }
     ),
+  clearAudience: () =>
+    reqJson<{ ok: boolean; audience: AudienceQuestion[]; publicChatEpoch: number; revision: number }>('/audience/clear', {
+      method: 'POST',
+    }),
 }

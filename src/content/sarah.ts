@@ -25,14 +25,34 @@ export const sarahContent = {
 
   terminal: {
     title: 'sarah@gl!tch: ~/channel',
+    liveTitle: 'sarah@gl!tch: ~/palco',
     status: 'SEALED',
+    liveStatus: 'LIVE PALCO',
     openExternalLabel: 'Apri a schermo intero',
     iframeTitle: 'Chat pubblica con Sarah Connor (agente Cora)',
+    liveRegionLabel: 'Canale domande live per Sarah Connor sul palco',
   },
 
   mobileChat: {
     openLabel: 'Parla con Sarah',
+    liveOpenLabel: 'Invia una domanda al palco',
     closeLabel: 'Chiudi la chat con Sarah',
+  },
+
+  stageQueue: {
+    banner:
+      'Talk in corso: le domande vanno dritte in regia. Sarah risponde dal palco, non qui in chat.',
+    emptyLead: 'Scrivi qui sotto la tua domanda per Sarah.',
+    emptyHint: 'Quando compare la spunta arancione sul messaggio, la regia lo ha già ricevuto.',
+    namePlaceholder: 'Il tuo nome (opzionale)',
+    questionPlaceholder: 'Scrivi la tua domanda per il palco…',
+    sendLabel: 'Invia',
+    sendingLabel: 'Invio…',
+    deliveredLabel: 'Consegnato in regia',
+    sendingStatusLabel: 'Invio in corso',
+    usePromptLabel: 'Usa',
+    defaultSenderLabel: 'Tu',
+    maxChars: 400,
   },
 
   embedUrl: 'https://notseb.usecora.space/embed/e2jyuVd9GHKM4fxwi6fBXQ5F',

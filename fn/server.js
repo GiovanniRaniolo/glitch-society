@@ -28,6 +28,14 @@ const MIME = {
 
 const MAX_JSON_BYTES = 256 * 1024;
 const MAX_AUDIO_BYTES = 9 * 1024 * 1024;
+const PUBLIC_QUESTION_MAX_CHARS = 400;
+const PUBLIC_NAME_MAX_CHARS = 40;
+const PUBLIC_RATE_WINDOW_MS = 60_000;
+const PUBLIC_SARAH_ORIGINS = new Set([
+  "https://glitchsociety.dev",
+  "https://www.glitchsociety.dev",
+  "https://glitchsociety--notseb.usecora.space",
+]);
 
 
 function normalizeOrigin(raw) {
@@ -104,6 +112,26 @@ export function createSarahLiveApp(options = {}) {
         : here);
 
   const allowedOrigins = parseAllowedOrigins(options.allowedOrigins ?? env.SARAH_LIVE_ALLOWED_ORIGINS ?? "");
+  const publicRateLimitMax = Math.max(1, Number(options.publicRateLimitMax ?? env.SARAH_LIVE_PUBLIC_RATE_LIMIT ?? 12));
+  const publicHitsByIp = new Map();
+
+  function consumePublicRateLimit(ip, now = Date.now()) {
+    const key = ip || "anon";
+    const cutoff = now - PUBLIC_RATE_WINDOW_MS;
+    const recent = (publicHitsByIp.get(key) || []).filter((ts) => ts > cutoff);
+    if (recent.length >= publicRateLimitMax) {
+      publicHitsByIp.set(key, recent);
+      return false;
+    }
+    recent.push(now);
+    publicHitsByIp.set(key, recent);
+    if (publicHitsByIp.size > 500) {
+      for (const [k, arr] of publicHitsByIp.entries()) {
+        if (!arr.some((ts) => ts > cutoff)) publicHitsByIp.delete(k);
+      }
+    }
+    return true;
+  }
 
   const auth = createAuth({
     password: options.password ?? env.SARAH_LIVE_PASSWORD ?? "",
@@ -128,6 +156,22 @@ export function createSarahLiveApp(options = {}) {
       Vary: "Origin",
     });
 
+    if (pathname.startsWith("/api/sarah-live/public/")) {
+      const publicCors = (origin) => ({
+        "Access-Control-Allow-Origin": origin,
+        "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type",
+        Vary: "Origin",
+      });
+      if (!reqOrigin || (selfOrigin && reqOrigin === selfOrigin)) {
+        return { allowed: true, cors: { Vary: "Origin" }, crossOrigin: false };
+      }
+      if (PUBLIC_SARAH_ORIGINS.has(reqOrigin) || allowedOrigins.has(reqOrigin)) {
+        return { allowed: true, cors: publicCors(reqOrigin), crossOrigin: true };
+      }
+      return { allowed: false, cors: {}, crossOrigin: true };
+    }
+
     if (allowedOrigins.size > 0) {
       if (reqOrigin) {
         if (!allowedOrigins.has(reqOrigin)) return { allowed: false, cors: {}, crossOrigin };
@@ -146,8 +190,11 @@ export function createSarahLiveApp(options = {}) {
       return { allowed: false, cors: {}, crossOrigin: false };
     }
 
-    // Default when SARAH_LIVE_ALLOWED_ORIGINS is not explicitly locked yet: strictly same-origin (never wildcard *)
+    // Default when SARAH_LIVE_ALLOWED_ORIGINS is not explicitly locked yet: same-origin + trusted GL!TCH Society origins (never wildcard *)
     if (reqOrigin && selfOrigin && reqOrigin !== selfOrigin) {
+      if (PUBLIC_SARAH_ORIGINS.has(reqOrigin)) {
+        return { allowed: true, cors: corsHeaders(reqOrigin), crossOrigin: true };
+      }
       return { allowed: false, cors: {}, crossOrigin: true };
     }
     return { allowed: true, cors: { Vary: "Origin" }, crossOrigin: false };
@@ -309,6 +356,62 @@ export function createSarahLiveApp(options = {}) {
     if (path === "/api/sarah-live/health" && method === "GET") {
       await ready;
       return sendJson(res, 200, { ok: true, capabilities: capabilities() });
+    }
+
+    if (path === "/api/sarah-live/public/status" && method === "GET") {
+      const liveStageOnly = Boolean(storage.state.settings.embedAutoSync);
+      return sendJson(res, 200, {
+        liveStageOnly,
+        mode: liveStageOnly ? "stage-only" : "embed",
+        chatEpoch: Number(storage.state.publicChatEpoch) || 1,
+        updatedAt: storage.state.updatedAt,
+      });
+    }
+
+    if (path === "/api/sarah-live/public/question" && method === "POST") {
+      if (!storage.state.settings.embedAutoSync) {
+        return sendJson(res, 409, {
+          error: "Il canale palco non è attivo in questo momento.",
+          liveStageOnly: false,
+        });
+      }
+      const clientKey = String(req.headers["x-forwarded-for"] || req.socket?.remoteAddress || "anon")
+        .split(",")[0]
+        .trim();
+      if (!consumePublicRateLimit(clientKey)) {
+        return sendJson(res, 429, {
+          error: "Hai inviato troppe domande in un minuto. Aspetta qualche secondo e riprova.",
+        });
+      }
+      const body = await readJson(req, 4096);
+      const cleanQuestion = String(body.question || "").replace(/\s+/g, " ").trim();
+      if (!cleanQuestion) {
+        return sendJson(res, 400, { error: "Scrivi una domanda prima di inviare." });
+      }
+      if (cleanQuestion.length > PUBLIC_QUESTION_MAX_CHARS) {
+        return sendJson(res, 400, {
+          error: `La domanda può avere al massimo ${PUBLIC_QUESTION_MAX_CHARS} caratteri.`,
+        });
+      }
+      const cleanName =
+        String(body.name || "").replace(/\s+/g, " ").trim().slice(0, PUBLIC_NAME_MAX_CHARS) ||
+        "Pubblico /sarah";
+      const item = storage.addAudienceQuestion({
+        name: cleanName,
+        question: cleanQuestion,
+        source: "live-public",
+      });
+      if (!item) {
+        return sendJson(res, 400, { error: "Domanda non valida." });
+      }
+      return sendJson(res, 201, {
+        ok: true,
+        delivered: true,
+        id: item.id,
+        name: item.name,
+        question: item.question,
+        createdAt: item.createdAt,
+      });
     }
 
     if (path === "/api/sarah-live/auth/status" && method === "GET") {
@@ -627,6 +730,11 @@ export function createSarahLiveApp(options = {}) {
       return sendJson(res, 200, { cues, revision: storage.state.revision });
     }
 
+    if (path === "/api/sarah-live/cues/reset-counts" && method === "POST") {
+      const cues = storage.resetAllCueCounts();
+      return sendJson(res, 200, { cues, revision: storage.state.revision });
+    }
+
     if (path === "/api/sarah-live/cues" && method === "GET") {
       return sendJson(res, 200, { cues: storage.state.cues });
     }
@@ -638,7 +746,7 @@ export function createSarahLiveApp(options = {}) {
       return sendJson(res, 201, { cue, cues: storage.state.cues, revision: storage.state.revision });
     }
 
-    const cueMatch = /^\/api\/sarah-live\/cues\/([^/]+)(?:\/(speak))?$/.exec(path);
+    const cueMatch = /^\/api\/sarah-live\/cues\/([^/]+)(?:\/(speak|reset-count))?$/.exec(path);
     if (cueMatch) {
       const cueId = decodeURIComponent(cueMatch[1]);
       if (cueMatch[2] === "speak" && method === "POST") {
@@ -646,6 +754,11 @@ export function createSarahLiveApp(options = {}) {
         if (!cue) return sendJson(res, 404, { error: "Parte non trovata." });
         const activeSpeech = storage.emitSpeech({ text: cue.text, mode: "cue", cueId: cue.id });
         return sendJson(res, 200, { cue, activeSpeech, revision: storage.state.revision });
+      }
+      if (cueMatch[2] === "reset-count" && method === "POST") {
+        const cue = storage.resetCueCount(cueId);
+        if (!cue) return sendJson(res, 404, { error: "Parte non trovata." });
+        return sendJson(res, 200, { cue, cues: storage.state.cues, revision: storage.state.revision });
       }
       if (!cueMatch[2] && method === "PATCH") {
         const body = await readJson(req, 16384);
@@ -678,6 +791,11 @@ export function createSarahLiveApp(options = {}) {
     if (path === "/api/sarah-live/audience/sync" && method === "POST") {
       const result = await embedBridge.sync({ force: true });
       return sendJson(res, result.ok ? 200 : 202, { ...result, audience: storage.state.audience, revision: storage.state.revision });
+    }
+
+    if (path === "/api/sarah-live/audience/clear" && method === "POST") {
+      const cleared = storage.clearAudience();
+      return sendJson(res, 200, { ok: true, ...cleared, revision: storage.state.revision });
     }
 
     const audMatch = /^\/api\/sarah-live\/audience\/([^/]+)(?:\/(answer))?$/.exec(path);

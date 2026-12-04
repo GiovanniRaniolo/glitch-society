@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
+  ArrowUpRight,
   Calendar,
   Check,
   Copy,
@@ -13,11 +14,20 @@ import {
 } from 'lucide-react'
 import { Header, Footer } from '@/components/sections'
 import { PageMeta } from '@/components/PageMeta'
+import { SarahLiveQueueChat } from '@/components/SarahLiveQueueChat'
 import { sarahContent as t } from '@/content/sarah'
+import { resolveApiOrigin } from '@/sarah-live/lib/api'
 
 const DESKTOP_MEDIA_QUERY = '(min-width: 1024px)'
+const PUBLIC_STATUS_POLL_MS = 10_000
+
+type SarahChannelMode = 'loading' | 'embed' | 'stage-only'
 
 const Sarah = () => {
+  const apiOrigin = resolveApiOrigin()
+  const [channelMode, setChannelMode] = useState<SarahChannelMode>('loading')
+  const [chatEpoch, setChatEpoch] = useState<number>(1)
+  const [draftPrompt, setDraftPrompt] = useState<{ id: number; text: string } | null>(null)
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia(DESKTOP_MEDIA_QUERY).matches : true,
@@ -26,6 +36,42 @@ const Sarah = () => {
   const [hasOpenedMobileChat, setHasOpenedMobileChat] = useState(false)
   const openChatBtnRef = useRef<HTMLButtonElement>(null)
   const closeChatBtnRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    let active = true
+    const checkStatus = async () => {
+      try {
+        const res = await fetch(`${apiOrigin}/api/sarah-live/public/status`, {
+          cache: 'no-store',
+          signal: AbortSignal.timeout(4000),
+        })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const data = (await res.json()) as { liveStageOnly?: boolean; chatEpoch?: number }
+        if (active) {
+          setChannelMode(data.liveStageOnly ? 'stage-only' : 'embed')
+          if (typeof data.chatEpoch === 'number' && data.chatEpoch > 0) {
+            setChatEpoch(data.chatEpoch)
+          }
+        }
+      } catch {
+        if (active) {
+          setChannelMode((curr) => (curr === 'loading' ? 'embed' : curr))
+        }
+      }
+    }
+
+    void checkStatus()
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkStatus()
+      }
+    }, PUBLIC_STATUS_POLL_MS)
+
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [apiOrigin])
 
   useEffect(() => {
     const mq = window.matchMedia(DESKTOP_MEDIA_QUERY)
@@ -88,6 +134,14 @@ const Sarah = () => {
     }
   }
 
+  const applyPromptToStageQueue = (text: string) => {
+    setDraftPrompt({ id: Date.now(), text })
+    if (!isDesktop) {
+      openMobileChat()
+    }
+  }
+
+  const isStageOnly = channelMode === 'stage-only'
   const isMobileModal = !isDesktop && mobileChatOpen
   const shouldRenderChat = isDesktop || hasOpenedMobileChat
 
@@ -139,7 +193,7 @@ const Sarah = () => {
                   className="btn-hard w-full sm:w-auto sm:min-w-[260px] inline-flex items-center justify-center gap-2.5 bg-primary text-black border border-primary px-6 py-3.5 font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                 >
                   <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{t.mobileChat.openLabel}</span>
+                  <span>{isStageOnly ? t.mobileChat.liveOpenLabel : t.mobileChat.openLabel}</span>
                 </button>
               </div>
             </header>
@@ -148,13 +202,13 @@ const Sarah = () => {
               <section
                 role={isMobileModal ? 'dialog' : undefined}
                 aria-modal={isMobileModal ? true : undefined}
-                aria-label={t.terminal.iframeTitle}
+                aria-label={isStageOnly ? t.terminal.liveRegionLabel : t.terminal.iframeTitle}
                 aria-hidden={!isDesktop && !mobileChatOpen ? true : undefined}
                 className={
                   isDesktop
                     ? 'lg:col-span-8 lg:row-start-1 lg:row-span-2 w-full'
                     : mobileChatOpen
-                      ? 'fixed inset-0 z-50 flex flex-col bg-[#080808] overscroll-contain'
+                      ? 'fixed inset-0 z-50 flex flex-col bg-[#080808] overscroll-contain h-[100dvh]'
                       : 'hidden'
                 }
               >
@@ -174,46 +228,48 @@ const Sarah = () => {
                           <span className="w-2.5 h-2.5 rounded-full bg-neon-green" />
                         </span>
                         <span className="font-mono text-xs text-muted-foreground truncate">
-                          {t.terminal.title}
+                          {isStageOnly ? t.terminal.liveTitle : t.terminal.title}
                         </span>
                       </div>
 
                       <div className="flex items-center gap-3 shrink-0">
                         <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-neon-green">
                           <span aria-hidden="true" className="w-2 h-2 bg-neon-green" />
-                          {t.terminal.status}
+                          {isStageOnly ? t.terminal.liveStatus : t.terminal.status}
                         </span>
-                        <a
-                          href={t.embedUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={t.terminal.openExternalLabel}
-                          aria-label={t.terminal.openExternalLabel}
-                          className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span className="hidden sm:inline">{t.terminal.openExternalLabel}</span>
-                        </a>
+                        {!isStageOnly && channelMode === 'embed' && (
+                          <a
+                            href={t.embedUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={t.terminal.openExternalLabel}
+                            aria-label={t.terminal.openExternalLabel}
+                            className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span className="hidden sm:inline">{t.terminal.openExternalLabel}</span>
+                          </a>
+                        )}
                       </div>
                     </div>
                   ) : (
-                    <div className="shrink-0 flex items-center justify-between gap-3 px-3 py-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] bg-[#141414] border-b border-neon-pink/45">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center justify-between gap-3 pl-4 pr-2 py-2 bg-[#141414] border-b border-neon-pink/40 shrink-0">
+                      <div className="flex items-center gap-3 min-w-0">
                         <img
                           src={t.avatar.src}
                           alt=""
-                          aria-hidden="true"
                           width={32}
                           height={32}
+                          aria-hidden="true"
                           className="w-8 h-8 shrink-0 border border-neon-pink/70 bg-[#080808] block object-cover [image-rendering:pixelated]"
                         />
                         <div className="min-w-0">
                           <p className="font-display text-base text-foreground leading-none truncate">
                             {t.name}
                           </p>
-                          <p className="inline-flex items-center gap-1.5 font-mono text-[10px] text-neon-green mt-1">
-                            <span aria-hidden="true" className="w-1.5 h-1.5 bg-neon-green shrink-0" />
-                            <span>{t.terminal.status}</span>
+                          <p className="inline-flex items-center gap-1.5 font-mono text-[11px] text-neon-green mt-1 leading-none">
+                            <span aria-hidden="true" className="w-1.5 h-1.5 bg-neon-green" />
+                            {isStageOnly ? t.terminal.liveStatus : t.terminal.status}
                           </p>
                         </div>
                       </div>
@@ -223,66 +279,99 @@ const Sarah = () => {
                         type="button"
                         onClick={closeMobileChat}
                         aria-label={t.mobileChat.closeLabel}
-                        className="w-11 h-11 shrink-0 inline-flex items-center justify-center border border-border bg-[#0F0F0F] text-foreground hover:border-primary hover:text-primary active:bg-primary active:text-black transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        className="w-11 h-11 shrink-0 inline-flex items-center justify-center border border-border bg-[#080808] text-foreground hover:border-primary hover:text-primary active:bg-primary active:text-black transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                       >
                         <X className="w-5 h-5" aria-hidden="true" />
                       </button>
                     </div>
                   )}
 
-                  <div
-                    className={
-                      isDesktop
-                        ? 'w-full h-[74vh] min-h-[620px] max-h-[780px] bg-[#080808]'
-                        : 'flex-1 min-h-0 w-full bg-[#080808] pb-[env(safe-area-inset-bottom)]'
-                    }
-                  >
+                  {channelMode === 'loading' ? (
+                    <div
+                      className={
+                        isDesktop
+                          ? 'w-full min-h-[600px] h-[72vh] max-h-[820px] bg-[#080808]'
+                          : 'w-full flex-1 min-h-0 bg-[#080808]'
+                      }
+                    />
+                  ) : isStageOnly ? (
+                    <SarahLiveQueueChat
+                      apiOrigin={apiOrigin}
+                      chatEpoch={chatEpoch}
+                      draftPrompt={draftPrompt}
+                      onModeDisabled={() => setChannelMode('embed')}
+                      className={
+                        isDesktop
+                          ? 'w-full min-h-[600px] h-[72vh] max-h-[820px]'
+                          : 'w-full flex-1 min-h-0'
+                      }
+                    />
+                  ) : (
                     <iframe
                       src={t.embedUrl}
                       title={t.terminal.iframeTitle}
+                      loading="eager"
                       allow="clipboard-write"
-                      className="w-full h-full border-0 block bg-[#080808]"
+                      className={
+                        isDesktop
+                          ? 'w-full min-h-[600px] h-[72vh] max-h-[820px] block border-0 bg-[#080808]'
+                          : 'w-full flex-1 min-h-0 block border-0 bg-[#080808]'
+                      }
                     />
-                  </div>
+                  )}
                 </div>
               </section>
             )}
 
             <aside className="lg:col-span-4 lg:row-start-2 space-y-6">
-              <div className="border border-dashed border-border bg-card/70 p-4 sm:p-5">
-                <p className="font-mono text-xs text-neon-green mb-3">{t.prompts.heading}</p>
-                <ul className="space-y-3">
+              <div className="border border-dashed border-border bg-card/80 p-4 sm:p-5">
+                <h2 className="font-mono text-xs uppercase tracking-wider text-muted-foreground mb-3">
+                  {t.prompts.heading}
+                </h2>
+                <ul className="space-y-2.5">
                   {t.prompts.items.map((prompt, idx) => {
                     const copied = copiedIdx === idx
                     return (
                       <li
                         key={prompt}
-                        className="flex items-start justify-between gap-3 border-t border-border/60 first:border-t-0 pt-3 first:pt-0"
+                        className="flex items-start justify-between gap-2 text-sm text-foreground/90 leading-snug"
                       >
-                        <div className="flex gap-2.5 text-sm text-foreground leading-snug min-w-0">
+                        <div className="flex items-start gap-2 min-w-0">
                           <span aria-hidden="true" className="font-mono text-neon-pink shrink-0">
                             ?&gt;
                           </span>
                           <span>{prompt}</span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => copyPrompt(prompt, idx)}
-                          className="shrink-0 inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                          aria-label={`${copied ? t.prompts.copiedLabel : t.prompts.copyLabel}: ${prompt}`}
-                        >
-                          {copied ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-neon-green" />
-                              <span className="text-neon-green">{t.prompts.copiedLabel}</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>{t.prompts.copyLabel}</span>
-                            </>
-                          )}
-                        </button>
+                        {isStageOnly ? (
+                          <button
+                            type="button"
+                            onClick={() => applyPromptToStageQueue(prompt)}
+                            className="shrink-0 inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            aria-label={`${t.stageQueue.usePromptLabel}: ${prompt}`}
+                          >
+                            <ArrowUpRight className="w-3.5 h-3.5" />
+                            <span>{t.stageQueue.usePromptLabel}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => copyPrompt(prompt, idx)}
+                            className="shrink-0 inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            aria-label={`${copied ? t.prompts.copiedLabel : t.prompts.copyLabel}: ${prompt}`}
+                          >
+                            {copied ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-neon-green" />
+                                <span className="text-neon-green">{t.prompts.copiedLabel}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>{t.prompts.copyLabel}</span>
+                              </>
+                            )}
+                          </button>
+                        )}
                       </li>
                     )
                   })}

@@ -96,6 +96,7 @@ export function RegiaPanel({
   const [manualBlinkText, setManualBlinkText] = useState('')
   const [showManualBlink, setShowManualBlink] = useState(false)
   const [confirmResetCues, setConfirmResetCues] = useState(false)
+  const [confirmClearAudience, setConfirmClearAudience] = useState(false)
 
   useEffect(() => {
     setDraftSpeech(state.pendingRequest?.speech || '')
@@ -149,6 +150,26 @@ export function RegiaPanel({
     }
     setConfirmResetCues(false)
     await api.resetCues()
+    onRefreshState()
+  }
+
+  const handleResetAllCueCounts = async () => {
+    await api.resetAllCueCounts()
+    onRefreshState()
+  }
+
+  const handleResetCueCount = async (id: string) => {
+    await api.resetCueCount(id)
+    onRefreshState()
+  }
+
+  const handleClearAudience = async () => {
+    if (!confirmClearAudience) {
+      setConfirmClearAudience(true)
+      return
+    }
+    setConfirmClearAudience(false)
+    await api.clearAudience()
     onRefreshState()
   }
 
@@ -551,9 +572,19 @@ export function RegiaPanel({
         {/* COL 2: SCALETTA / SCRIPTED CUE DECK */}
         <section data-testid="regia-col-2" className="lg:col-span-4 lg:h-full lg:min-h-0 border border-border bg-card flex flex-col overflow-hidden">
           <div className="shrink-0 px-3.5 py-2.5 bg-secondary border-b border-border flex items-center justify-between gap-2 font-mono text-xs">
-            <span className="text-primary font-semibold">SCALETTA 12/12 · 8 ATTI</span>
-            <div className="flex items-center gap-2 shrink-0">
-              <span className="text-muted-foreground">TASTI 1–9</span>
+            <span className="text-primary font-semibold truncate">SCALETTA 12/12 · 8 ATTI</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {state.cues.some((c) => c.usedCount > 0) && (
+                <button
+                  type="button"
+                  data-testid="reset-all-cue-counts"
+                  onClick={handleResetAllCueCounts}
+                  title="Azzera tutti i contatori ×N senza modificare i testi"
+                  className="border border-neon-green/50 text-neon-green hover:border-neon-pink hover:text-neon-pink bg-black px-1.5 py-0.5 text-[11px] transition-colors"
+                >
+                  Azzera ×
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleResetCues}
@@ -605,7 +636,18 @@ export function RegiaPanel({
                         {cue.title}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 font-mono text-[11px]">
-                        {cue.usedCount > 0 && <span className="text-neon-green">×{cue.usedCount}</span>}
+                        {cue.usedCount > 0 && (
+                          <button
+                            type="button"
+                            data-testid="reset-cue-count"
+                            onClick={() => handleResetCueCount(cue.id)}
+                            title={`Clicca per azzerare il conteggio (×${cue.usedCount} → 0)`}
+                            aria-label={`Azzera conteggio ${cue.title}`}
+                            className="border border-neon-green/50 bg-black px-1.5 py-0.5 text-neon-green hover:border-neon-pink hover:text-neon-pink transition-colors"
+                          >
+                            ×{cue.usedCount}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => startEditCue(cue)}
@@ -681,8 +723,8 @@ export function RegiaPanel({
                   onClick={onToggleEmbedAutoSync}
                   title={
                     state.settings.embedAutoSync
-                      ? 'Disattiva la sincronizzazione automatica della chat Embed /sarah'
-                      : 'Attiva la sincronizzazione automatica della chat Embed /sarah'
+                      ? 'ON: /sarah invia le domande solo in Regia (con spunta di consegna, senza risposte AI in chat) + sync Embed attivo'
+                      : 'OFF: /sarah apre la chat Embed normale con Sarah'
                   }
                   className={`inline-flex items-center gap-1.5 border px-2 py-0.5 transition-colors ${
                     state.settings.embedAutoSync
@@ -705,6 +747,20 @@ export function RegiaPanel({
                   className="inline-flex items-center justify-center border border-border bg-black p-1 text-muted-foreground hover:text-foreground hover:border-neon-pink"
                 >
                   <RefreshCw className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  data-testid="reset-audience-chat"
+                  onClick={handleClearAudience}
+                  onBlur={() => setConfirmClearAudience(false)}
+                  title="Svuota tutta la coda e resetta la conversazione pubblica su /sarah"
+                  className={`border px-1.5 py-0.5 text-[11px] transition-colors ${
+                    confirmClearAudience
+                      ? 'border-neon-pink text-neon-pink bg-black font-semibold'
+                      : 'border-border bg-black text-muted-foreground hover:text-neon-pink hover:border-neon-pink'
+                  }`}
+                >
+                  {confirmClearAudience ? 'Svuota tutto?' : 'Reset'}
                 </button>
               </div>
             </div>
@@ -762,7 +818,9 @@ export function RegiaPanel({
                   >
                     <div className="flex items-center justify-between font-mono text-[11px]">
                       <span className="text-neon-pink font-semibold">{q.name}</span>
-                      <span className="text-muted-foreground">{q.source === 'cora-embed' ? 'EMBED /SARAH' : 'REGIA'}</span>
+                      <span className={q.source === 'live-public' ? 'text-neon-green' : 'text-muted-foreground'}>
+                        {q.source === 'live-public' ? 'LIVE /SARAH' : q.source === 'cora-embed' ? 'EMBED /SARAH' : 'REGIA'}
+                      </span>
                     </div>
                     <p className="font-sans text-xs text-foreground leading-snug">«{q.question}»</p>
                     <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">

@@ -49,7 +49,7 @@ export interface AudienceQuestion {
   question: string
   sarahChatReply: string
   status: 'new' | 'highlighted' | 'answered' | 'dismissed'
-  source: 'cora-embed' | 'manual'
+  source: 'cora-embed' | 'live-public' | 'manual'
   createdAt: number
 }
 

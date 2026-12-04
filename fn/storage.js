@@ -41,6 +41,8 @@ function defaultState() {
     transcript: [],
     cues: DEFAULT_CUES.map((c) => ({ ...c })),
     audience: [],
+    publicChatEpoch: 1,
+    embedClearedAt: 0,
     settings: {
       voice: "Giulia",
       speed: 1.08,
@@ -353,6 +355,24 @@ export class LiveStorage {
     return this.state.cues;
   }
 
+  resetCueCount(id) {
+    const cue = this.state.cues.find((c) => c.id === id);
+    if (!cue) return null;
+    cue.usedCount = 0;
+    cue.lastUsedAt = 0;
+    this.touch();
+    return cue;
+  }
+
+  resetAllCueCounts() {
+    for (const cue of this.state.cues) {
+      cue.usedCount = 0;
+      cue.lastUsedAt = 0;
+    }
+    this.touch();
+    return this.state.cues;
+  }
+
   updateCue(id, patch = {}) {
     const cue = this.state.cues.find((c) => c.id === id);
     if (!cue) return null;
@@ -401,7 +421,7 @@ export class LiveStorage {
       question: cleanQ,
       sarahChatReply: cleanReply,
       status: "new",
-      source: source === "cora-embed" ? "cora-embed" : "manual",
+      source: source === "cora-embed" ? "cora-embed" : source === "live-public" ? "live-public" : "manual",
       createdAt: Number.isFinite(ts) && ts > 0 ? ts : Date.now(),
     };
     this.state.audience.unshift(item);
@@ -410,6 +430,48 @@ export class LiveStorage {
     this.touch();
     this.scheduleArtifactSync();
     return item;
+  }
+
+  clearAudience() {
+    this.state.audience = [];
+    this.state.publicChatEpoch = (Number(this.state.publicChatEpoch) || 1) + 1;
+    this.state.embedClearedAt = Date.now();
+    if (this.state.pendingRequest?.audienceId) {
+      this.state.pendingRequest = null;
+    }
+    this.state.artifactSync.dirtyCount += 1;
+    this.touch();
+    this.scheduleArtifactSync();
+    return {
+      audience: this.state.audience,
+      publicChatEpoch: this.state.publicChatEpoch,
+      embedClearedAt: this.state.embedClearedAt,
+    };
+  }
+
+  reconcileEmbedAudience(activeExternalIds, { completeWindow = true, sinceAt = 0 } = {}) {
+    const activeSet = activeExternalIds instanceof Set ? activeExternalIds : new Set(activeExternalIds || []);
+    const minTs = Number(sinceAt) || 0;
+    const before = this.state.audience.length;
+    this.state.audience = this.state.audience.filter((item) => {
+      if (item.source !== "cora-embed") return true;
+      if (item.externalId && activeSet.has(item.externalId)) return true;
+      if (!completeWindow && minTs > 0 && Number(item.createdAt || 0) < minTs) return true;
+      return false;
+    });
+    const removed = before - this.state.audience.length;
+    if (removed > 0) {
+      if (
+        this.state.pendingRequest?.audienceId &&
+        !this.state.audience.some((item) => item.id === this.state.pendingRequest.audienceId)
+      ) {
+        this.state.pendingRequest = null;
+      }
+      this.state.artifactSync.dirtyCount += 1;
+      this.touch();
+      this.scheduleArtifactSync();
+    }
+    return removed;
   }
 
   updateAudienceStatus(id, status) {
