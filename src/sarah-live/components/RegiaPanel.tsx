@@ -187,15 +187,12 @@ export function RegiaPanel({
   const effectiveStatus = isBlink ? 'requesting_floor' : state.stage.status
 
   return (
-    <div className="min-h-screen bg-background bg-grid text-foreground flex flex-col">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-background bg-grid text-foreground flex flex-col">
       {/* Regia Header */}
-      <header className="sticky top-0 z-20 border-b border-primary/70 bg-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+      <header className="shrink-0 sticky top-0 z-20 border-b border-primary/70 bg-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <img src="/glitch_logo.webp" alt="GL!TCH Society" className="h-5 w-auto" />
           <span className="font-display text-sm text-primary">REGIA // SARAH_LIVE</span>
-          <span className="font-mono text-xs text-muted-foreground hidden sm:inline">
-            MEMORIE: {capabilities.memories.totalCount} · COPIONI: {capabilities.memories.corpusFilesCount ?? 0} · TALK: {capabilities.memories.talkActsCount ?? 8} ATTI · SONIOX: {capabilities.soniox ? 'OK' : 'OFF'} · LLM: {capabilities.llm ? 'OK' : 'OFF'}
-          </span>
         </div>
 
         <div className="flex items-center gap-2 font-mono text-xs">
@@ -238,16 +235,21 @@ export function RegiaPanel({
 
       {/* Diagnostics & Live Notice Strip */}
       {notice && (
-        <div className="border-b border-border bg-secondary px-4 py-1.5 font-mono text-xs text-primary flex items-center justify-between gap-2">
+        <div className="shrink-0 border-b border-border bg-secondary px-4 py-1.5 font-mono text-xs text-primary flex items-center justify-between gap-2">
           <span>{notice}</span>
           {busyAction && <span className="text-neon-green">IN CORSO: {busyAction}</span>}
         </div>
       )}
 
       {/* 3-Column Operator Console */}
-      <div className="flex-1 p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="flex-1 min-h-0 p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:overflow-hidden">
         {/* COL 1: FLOOR, BLINK, MIC & VOICE CONTROLS */}
-        <section className="lg:col-span-4 space-y-4">
+        <section data-testid="regia-col-1" className="lg:col-span-4 lg:h-full lg:min-h-0 border border-border bg-card flex flex-col overflow-hidden">
+          <div className="shrink-0 px-3.5 py-2.5 bg-secondary border-b border-border flex items-center justify-between gap-2 font-mono text-xs">
+            <span className="text-primary font-semibold">CONTROLLO · MIC &amp; VOCE</span>
+            <span className="text-muted-foreground">K / M / B</span>
+          </div>
+          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-4">
           {/* Live Stage Preview + Primary Controls */}
           <div className="border border-border bg-card p-3.5 space-y-3">
             <div className="flex items-start gap-3">
@@ -283,7 +285,7 @@ export function RegiaPanel({
                     className="inline-flex items-center gap-1.5 bg-black border border-primary text-primary hover:bg-primary hover:text-black font-mono text-xs font-bold px-3 py-1.5"
                   >
                     <Power className="w-3.5 h-3.5" />
-                    SPEGNI ORA [K]
+                    {effectiveStatus === 'muted' ? 'RIATTIVA [K]' : 'SPEGNI ORA [K]'}
                   </button>
                   <button
                     type="button"
@@ -541,11 +543,12 @@ export function RegiaPanel({
               </label>
             </div>
           </div>
+          </div>
         </section>
 
         {/* COL 2: SCALETTA / SCRIPTED CUE DECK */}
-        <section className="lg:col-span-4 border border-border bg-card flex flex-col">
-          <div className="px-3.5 py-2.5 bg-secondary border-b border-border flex items-center justify-between gap-2 font-mono text-xs">
+        <section data-testid="regia-col-2" className="lg:col-span-4 lg:h-full lg:min-h-0 border border-border bg-card flex flex-col overflow-hidden">
+          <div className="shrink-0 px-3.5 py-2.5 bg-secondary border-b border-border flex items-center justify-between gap-2 font-mono text-xs">
             <span className="text-primary font-semibold">SCALETTA 12/12 · 8 ATTI</span>
             <div className="flex items-center gap-2 shrink-0">
               <span className="text-muted-foreground">TASTI 1–9</span>
@@ -564,7 +567,7 @@ export function RegiaPanel({
             </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3">
             {state.cues.map((cue, idx) => (
               <div key={cue.id} className="border border-border bg-black p-3 space-y-2">
                 {editingCueId === cue.id ? (
@@ -663,22 +666,27 @@ export function RegiaPanel({
         </section>
 
         {/* COL 3: AUDIENCE /SARAH QUEUE + CORA ARTIFACT TRANSCRIPT */}
-        <section className="lg:col-span-4 space-y-4 flex flex-col">
+        <section data-testid="regia-col-3" className="lg:col-span-4 lg:h-full lg:min-h-0 border border-neon-pink/60 bg-card flex flex-col overflow-hidden">
           {/* Audience Embed Bridge */}
-          <div className="border border-neon-pink/60 bg-card flex flex-col flex-1 min-h-[280px]">
-            <div className="px-3.5 py-2.5 bg-secondary border-b border-border flex items-center justify-between gap-2 font-mono text-xs">
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <div className="shrink-0 px-3.5 py-2.5 bg-secondary border-b border-border flex items-center justify-between gap-2 font-mono text-xs">
               <span className="text-neon-pink font-semibold">CHAT PUBBLICO · /sarah</span>
               <button
                 type="button"
                 onClick={onSyncAudience}
+                title={
+                  capabilities.embedFeed.configured
+                    ? 'Sincronizza nuove domande dalla chat Embed /sarah'
+                    : 'Feed automatico Embed non ancora esposto da Cora: inserisci le domande qui a mano'
+                }
                 className="inline-flex items-center gap-1 border border-border bg-black px-2 py-0.5 text-muted-foreground hover:text-foreground hover:border-neon-pink"
               >
                 <RefreshCw className="w-3 h-3" />
-                {capabilities.embedFeed.configured ? 'SYNC FEED' : 'FEED OFF'}
+                {capabilities.embedFeed.configured ? 'SYNC FEED' : 'MANUALE'}
               </button>
             </div>
 
-            <div className="p-3.5 space-y-3 flex-1 overflow-y-auto">
+            <div className="p-3.5 space-y-3 flex-1 min-h-0 overflow-y-auto">
               <form onSubmit={submitAudienceQuestion} className="space-y-2 border-b border-border pb-3">
                 <div className="flex gap-2">
                   <input
@@ -764,7 +772,7 @@ export function RegiaPanel({
           </div>
 
           {/* Cora Artifact Save & Transcript Control */}
-          <div className="border border-border bg-card p-3.5 space-y-3 font-mono text-xs">
+          <div className="shrink-0 border-t border-border bg-secondary/40 p-3.5 space-y-2.5 font-mono text-xs">
             <div className="flex items-center justify-between">
               <span className="text-neon-green font-semibold">ARTEFATTO TRASCRIZIONE CORA</span>
               <span className="text-muted-foreground">{state.transcript.length} righe</span>

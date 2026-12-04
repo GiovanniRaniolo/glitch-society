@@ -33,8 +33,8 @@ function defaultState() {
       speakerLabel: "",
       activeSpeech: null,
       shadesOn: false,
-      showTranscript: true,
-      showAudience: true,
+      showTranscript: false,
+      showAudience: false,
       killSwitchAt: 0,
     },
     pendingRequest: null,
@@ -204,6 +204,7 @@ export class LiveStorage {
     this.state.transcript = [];
     this.state.pendingRequest = null;
     this.state.stage.subtitle = "";
+    this.state.stage.liveCaption = null;
     this.state.stage.activeSpeech = null;
     this.state.artifactSync.dirtyCount += 1;
     this.touch();
@@ -274,7 +275,8 @@ export class LiveStorage {
     this.state.pendingRequest = null;
     this.state.stage.status = "muted";
     this.state.stage.activeSpeech = null;
-    this.state.stage.subtitle = "SIGNAL CUT // HUMAN OVERRIDE";
+    this.state.stage.liveCaption = null;
+    this.state.stage.subtitle = "";
     this.state.stage.killSwitchAt = Date.now();
     this.touch();
     return this.state.stage;
@@ -289,6 +291,19 @@ export class LiveStorage {
       }
     }
     if (typeof patch.subtitle === "string") this.state.stage.subtitle = patch.subtitle.slice(0, 600);
+    if (patch.liveCaption === null) {
+      this.state.stage.liveCaption = null;
+    } else if (patch.liveCaption && typeof patch.liveCaption === "object") {
+      const capText = String(patch.liveCaption.text || "").replace(/\s+/g, " ").trim().slice(0, 240);
+      this.state.stage.liveCaption = capText
+        ? {
+            role: patch.liveCaption.role === "sarah" ? "sarah" : "room",
+            speaker: String(patch.liveCaption.speaker || "Palco").trim().slice(0, 48),
+            text: capText,
+            updatedAt: Date.now(),
+          }
+        : null;
+    }
     if (typeof patch.speakerLabel === "string") this.state.stage.speakerLabel = patch.speakerLabel.slice(0, 60);
     if (typeof patch.shadesOn === "boolean") this.state.stage.shadesOn = patch.shadesOn;
     if (typeof patch.showTranscript === "boolean") this.state.stage.showTranscript = patch.showTranscript;

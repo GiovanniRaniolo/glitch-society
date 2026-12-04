@@ -527,6 +527,47 @@ export function createSarahLiveApp(options = {}) {
       }
     }
 
+    if (path === "/api/sarah-live/tts/token" && method === "POST") {
+      const token = await soniox.createRealtimeTtsToken();
+      return sendJson(res, 200, token);
+    }
+
+    if (path === "/api/sarah-live/tts/stream" && method === "POST") {
+      const body = await readJson(req, 16384);
+      const text = String(body.text || "").trim();
+      const result = await soniox.synthesizeStream(text, {
+        voice: body.voice || storage.state.settings.voice,
+        language: body.language || storage.state.settings.language,
+        speed: body.speed ?? storage.state.settings.speed,
+        sampleRate: 24000,
+      });
+      res.writeHead(200, {
+        "Content-Type": result.contentType,
+        "X-Sample-Rate": String(result.sampleRate),
+        "Cache-Control": "no-store",
+        "X-Accel-Buffering": "no",
+      });
+      if (!result.stream) return res.end();
+      const reader = result.stream.getReader();
+      let aborted = false;
+      req.on("close", () => {
+        aborted = true;
+        reader.cancel().catch(() => {});
+      });
+      try {
+        while (!aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value?.length && !res.writableEnded) {
+            res.write(Buffer.from(value));
+          }
+        }
+      } finally {
+        if (!res.writableEnded) res.end();
+      }
+      return;
+    }
+
     if (path === "/api/sarah-live/tts/voices" && method === "GET") {
       const voices = await soniox.listVoices();
       return sendJson(res, 200, { voices, sonioxEnabled: soniox.enabled });

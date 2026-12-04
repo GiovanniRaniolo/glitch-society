@@ -131,6 +131,28 @@ export const api = {
     }),
 
   listVoices: () => reqJson<{ voices: VoiceOption[]; sonioxEnabled: boolean }>('/tts/voices'),
+  createTtsToken: () =>
+    reqJson<{ apiKey: string; expiresAt: string; wsUrl: string; model: string; sampleRate: number; audioFormat: string }>(
+      '/tts/token',
+      { method: 'POST' }
+    ),
+  streamSpeechPcm: async (
+    payload: { text: string; voice?: string; speed?: number; language?: string },
+    signal?: AbortSignal
+  ) => {
+    const res = await fetch(`${BASE}/tts/stream`, {
+      method: 'POST',
+      credentials: CREDENTIALS,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal,
+    })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      throw new ApiError(String(data.error || `Soniox TTS stream HTTP ${res.status}`), res.status)
+    }
+    return res
+  },
   synthesizeSpeech: async (payload: { text: string; voice?: string; speed?: number; language?: string }) => {
     const res = await fetch(`${BASE}/tts/speak`, {
       method: 'POST',

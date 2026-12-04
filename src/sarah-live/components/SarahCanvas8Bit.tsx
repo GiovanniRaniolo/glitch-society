@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import type { AudioTelemetry, StageStatus } from '../types'
 
 interface SarahCanvas8BitProps {
@@ -8,6 +8,7 @@ interface SarahCanvas8BitProps {
   compact?: boolean
   fitStage?: boolean
   reducedMotion?: boolean
+  overlay?: ReactNode
 }
 
 const W = 96
@@ -375,7 +376,7 @@ function drawSarahFrame(
   }
 }
 
-export function SarahCanvas8Bit({ status, telemetry, shadesOn, compact = false, fitStage = false, reducedMotion = false }: SarahCanvas8BitProps) {
+export function SarahCanvas8Bit({ status, telemetry, shadesOn, compact = false, fitStage = false, reducedMotion = false, overlay }: SarahCanvas8BitProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const propsRef = useRef({ status, telemetry, shadesOn, reducedMotion })
   propsRef.current = { status, telemetry, shadesOn, reducedMotion }
@@ -500,6 +501,7 @@ export function SarahCanvas8Bit({ status, telemetry, shadesOn, compact = false, 
           </span>
         </div>
       )}
+      {overlay}
     </div>
   )
 }

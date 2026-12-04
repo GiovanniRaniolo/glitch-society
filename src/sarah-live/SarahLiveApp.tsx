@@ -4,8 +4,9 @@ import { RegiaPanel } from './components/RegiaPanel'
 import { StageView } from './components/StageView'
 import { api, ApiError } from './lib/api'
 import { SarahVoicePlayer, SonioxMicController, type MicMode } from './lib/audio'
+import { captionWindowForLiveRoom } from './lib/captions'
 import { playBlinkPing, playFloorGrantedChirp, playKillSwitchCut } from './lib/soundFx'
-import type { AudioTelemetry, Capabilities, LiveSessionState, VoiceOption } from './types'
+import type { AudioTelemetry, Capabilities, LiveCaption, LiveSessionState, VoiceOption } from './types'
 
 const ZERO_TELEMETRY: AudioTelemetry = {
   speaking: false,
@@ -32,9 +33,11 @@ export default function App() {
   ])
   const [regiaOpen, setRegiaOpen] = useState(isRegiaStandalone)
   const [audioEnabled, setAudioEnabled] = useState(!isRegiaStandalone)
+  const [audioBlocked, setAudioBlocked] = useState(false)
   const [micMode, setMicMode] = useState<MicMode>('off')
   const [micNote, setMicNote] = useState('')
   const [interimText, setInterimText] = useState('')
+  const [localCaption, setLocalCaption] = useState<LiveCaption | null>(null)
   const [telemetry, setTelemetry] = useState<AudioTelemetry>(ZERO_TELEMETRY)
   const [busyAction, setBusyAction] = useState('')
   const [notice, setNotice] = useState('')
@@ -42,12 +45,17 @@ export default function App() {
 
   const playerRef = useRef<SarahVoicePlayer | null>(null)
   const micRef = useRef<SonioxMicController | null>(null)
+  const stateRef = useRef<LiveSessionState | null>(null)
   const lastPlayedSpeechIdRef = useRef<string>('')
   const lastBlinkIdRef = useRef<string>('')
   const lastKillAtRef = useRef<number>(0)
   const lastEvaluatedCountRef = useRef<number>(0)
   const lastEvalAtRef = useRef<number>(0)
   const syncChannelRef = useRef<BroadcastChannel | null>(null)
+  const captionHideTimerRef = useRef<number>(0)
+  const lastServerCaptionPushRef = useRef<number>(0)
+
+  stateRef.current = state
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -56,6 +64,39 @@ export default function App() {
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
   }, [])
+
+  const clearCaptionHideTimer = useCallback(() => {
+    if (captionHideTimerRef.current) {
+      window.clearTimeout(captionHideTimerRef.current)
+      captionHideTimerRef.current = 0
+    }
+  }, [])
+
+  const broadcastCaption = useCallback((caption: LiveCaption | null, pushServer = false) => {
+    try {
+      syncChannelRef.current?.postMessage({ type: 'live-caption', caption })
+    } catch {
+      // ignore
+    }
+    if (pushServer) {
+      const now = Date.now()
+      if (!caption || now - lastServerCaptionPushRef.current >= 450) {
+        lastServerCaptionPushRef.current = now
+        api.updateStage({ liveCaption: caption }).catch(() => {})
+      }
+    }
+  }, [])
+
+  const scheduleCaptionHide = useCallback(
+    (delayMs: number, syncServer = false) => {
+      clearCaptionHideTimer()
+      captionHideTimerRef.current = window.setTimeout(() => {
+        setLocalCaption(null)
+        broadcastCaption(null, syncServer)
+      }, delayMs)
+    },
+    [clearCaptionHideTimer, broadcastCaption]
+  )
 
   const notifyPeers = useCallback(() => {
     try {
@@ -76,6 +117,25 @@ export default function App() {
       }
     }
   }, [])
+
+  // Unlock Web Audio Context on first user interaction
+  useEffect(() => {
+    const handleGesture = () => {
+      if (!audioEnabled) return
+      playerRef.current
+        ?.unlock()
+        .then((ok) => {
+          if (ok) setAudioBlocked(false)
+        })
+        .catch(() => {})
+    }
+    window.addEventListener('pointerdown', handleGesture, { passive: true })
+    window.addEventListener('keydown', handleGesture, { passive: true })
+    return () => {
+      window.removeEventListener('pointerdown', handleGesture)
+      window.removeEventListener('keydown', handleGesture)
+    }
+  }, [audioEnabled])
 
   // Check auth on mount
   useEffect(() => {
@@ -104,27 +164,49 @@ export default function App() {
 
     if (typeof BroadcastChannel !== 'undefined') {
       const ch = new BroadcastChannel('sarah-live-sync')
-      ch.onmessage = () => {
+      ch.onmessage = (event) => {
+        const msg = event.data
+        if (msg && msg.type === 'live-caption') {
+          const cap = (msg.caption || null) as LiveCaption | null
+          setLocalCaption(cap)
+          if (cap) {
+            scheduleCaptionHide(4000, false)
+          } else {
+            clearCaptionHideTimer()
+          }
+          return
+        }
+        if (msg && msg.type === 'interim') {
+          setInterimText(String(msg.text || ''))
+          return
+        }
         fetchState()
       }
       syncChannelRef.current = ch
     }
-    const timer = window.setInterval(fetchState, 1200)
+    const timer = window.setInterval(fetchState, 1100)
     return () => {
       window.clearInterval(timer)
       syncChannelRef.current?.close()
       syncChannelRef.current = null
     }
-  }, [authenticated, fetchState])
+  }, [authenticated, fetchState, scheduleCaptionHide, clearCaptionHideTimer])
+
+  // Pre-fetch Soniox TTS temporary key so speech starts with minimal TTFB
+  useEffect(() => {
+    if (!authenticated || !audioEnabled || !capabilities?.soniox) return
+    playerRef.current?.prefetchTtsToken()
+  }, [authenticated, audioEnabled, capabilities?.soniox])
 
   // Cleanup audio & mic on unmount
   useEffect(() => {
     playerRef.current = new SarahVoicePlayer()
     return () => {
+      clearCaptionHideTimer()
       playerRef.current?.stop()
       micRef.current?.stop()
     }
-  }, [])
+  }, [clearCaptionHideTimer])
 
   // React to Kill Switch across windows
   useEffect(() => {
@@ -134,10 +216,13 @@ export default function App() {
       lastKillAtRef.current = killAt
       playerRef.current?.stop()
       micRef.current?.setEchoGate(false)
+      clearCaptionHideTimer()
+      setLocalCaption(null)
+      setAudioBlocked(false)
       setTelemetry((prev) => ({ ...prev, speaking: false, mouthLevel: 0, rms: 0, bands: Array(12).fill(0) }))
       if (audioEnabled && state.settings.soundFx) playKillSwitchCut()
     }
-  }, [state, audioEnabled])
+  }, [state, audioEnabled, clearCaptionHideTimer])
 
   // Play Blink ping when a new pendingRequest arrives
   useEffect(() => {
@@ -148,15 +233,16 @@ export default function App() {
     }
   }, [state?.pendingRequest, state?.settings.soundFx, audioEnabled])
 
-  // Play activeSpeech automatically on the audio-owning window (Stage by default)
+  // Play activeSpeech in real-time streaming on the audio-owning window (Stage by default)
   useEffect(() => {
     const activeSpeech = state?.stage.activeSpeech
     if (!activeSpeech || !playerRef.current) return
+    if (!audioEnabled) return
     if (activeSpeech.id === lastPlayedSpeechIdRef.current) return
     lastPlayedSpeechIdRef.current = activeSpeech.id
 
-    if (!audioEnabled) return
-
+    clearCaptionHideTimer()
+    setAudioBlocked(false)
     micRef.current?.setEchoGate(true)
     if (state.settings.soundFx) playFloorGrantedChirp()
 
@@ -170,6 +256,17 @@ export default function App() {
           useSoniox: Boolean(capabilities?.soniox),
         },
         {
+          onTransport: (mode, ttfbMs) => {
+            if (mode === 'soniox-ws' && typeof ttfbMs === 'number') {
+              setNotice(`Soniox TTS streaming attivo (${ttfbMs} ms).`)
+            } else if (mode === 'soniox-http-stream' && typeof ttfbMs === 'number') {
+              setNotice(`Soniox TTS PCM stream attivo (${ttfbMs} ms).`)
+            }
+          },
+          onAutoplayBlocked: () => {
+            setAudioBlocked(true)
+            setNotice('Audio bloccato dal browser: clicca "ATTIVA AUDIO" in alto per far partire Sarah.')
+          },
           onFrame: (frame) => {
             setTelemetry((prev) => ({
               ...prev,
@@ -179,6 +276,17 @@ export default function App() {
               bands: frame.bands,
             }))
           },
+          onCaption: (captionText) => {
+            const cap: LiveCaption = {
+              role: 'sarah',
+              speaker: 'Sarah Connor',
+              text: captionText,
+              updatedAt: Date.now(),
+            }
+            clearCaptionHideTimer()
+            setLocalCaption(cap)
+            broadcastCaption(cap, true)
+          },
           onFallback: (reason) => {
             setNotice(`Voce Soniox non attiva (${reason}) — uso sintesi locale di prova.`)
           },
@@ -186,7 +294,9 @@ export default function App() {
             window.setTimeout(() => {
               micRef.current?.setEchoGate(false)
             }, 350)
+            setAudioBlocked(false)
             setTelemetry((prev) => ({ ...prev, speaking: false, mouthLevel: 0, rms: 0, bands: Array(12).fill(0) }))
+            scheduleCaptionHide(2200, true)
             api
               .updateStage({
                 status: micMode !== 'off' ? 'listening' : 'idle',
@@ -201,7 +311,18 @@ export default function App() {
         }
       )
       .catch(() => {})
-  }, [state?.stage.activeSpeech, state?.settings.soundFx, capabilities?.soniox, audioEnabled, micMode, fetchState, notifyPeers])
+  }, [
+    state?.stage.activeSpeech,
+    state?.settings.soundFx,
+    capabilities?.soniox,
+    audioEnabled,
+    micMode,
+    fetchState,
+    notifyPeers,
+    clearCaptionHideTimer,
+    broadcastCaption,
+    scheduleCaptionHide,
+  ])
 
   // Auto-evaluate debate when new transcript lines arrive and autoEvaluate is on
   useEffect(() => {
@@ -224,13 +345,53 @@ export default function App() {
     }
   }, [state, capabilities?.llm, micMode, isRegiaStandalone, regiaOpen, fetchState, notifyPeers])
 
+  const handleToggleAudio = useCallback(() => {
+    setAudioEnabled((prev) => {
+      const next = !prev
+      if (next) {
+        playerRef.current
+          ?.unlock()
+          .then((ok) => {
+            if (ok) setAudioBlocked(false)
+          })
+          .catch(() => {})
+        if (capabilities?.soniox) playerRef.current?.prefetchTtsToken()
+      } else {
+        playerRef.current?.stop()
+        setAudioBlocked(false)
+        setTelemetry((t) => ({ ...t, speaking: false, mouthLevel: 0, rms: 0, bands: Array(12).fill(0) }))
+      }
+      return next
+    })
+  }, [capabilities?.soniox])
+
+  const handleUnlockAudio = useCallback(() => {
+    playerRef.current
+      ?.unlock()
+      .then((ok) => {
+        if (ok) {
+          setAudioBlocked(false)
+          setNotice('Audio sbloccato.')
+        }
+      })
+      .catch(() => {})
+  }, [])
+
   const handleToggleMic = useCallback(async () => {
     if (micMode !== 'off') {
       micRef.current?.stop()
       setMicMode('off')
       setMicNote('')
       setInterimText('')
-      await api.updateStage({ status: 'idle' }).catch(() => {})
+      try {
+        syncChannelRef.current?.postMessage({ type: 'interim', text: '' })
+      } catch {
+        // ignore
+      }
+      clearCaptionHideTimer()
+      setLocalCaption((cur) => (cur?.role === 'room' ? null : cur))
+      broadcastCaption(null, true)
+      await api.updateStage({ status: 'idle', liveCaption: null }).catch(() => {})
       fetchState()
       notifyPeers()
       return
@@ -243,8 +404,42 @@ export default function App() {
       onLevel: (level) => {
         setTelemetry((prev) => ({ ...prev, micLevel: level }))
       },
-      onInterim: (text) => setInterimText(text),
+      onInterim: (text, speaker) => {
+        setInterimText(text)
+        try {
+          syncChannelRef.current?.postMessage({ type: 'interim', text })
+        } catch {
+          // ignore
+        }
+        if (stateRef.current?.stage.status === 'speaking' || stateRef.current?.stage.status === 'muted') return
+        const windowText = captionWindowForLiveRoom(text, 46)
+        if (windowText) {
+          const cap: LiveCaption = {
+            role: 'room',
+            speaker: speaker || 'Palco',
+            text: windowText,
+            updatedAt: Date.now(),
+          }
+          setLocalCaption(cap)
+          broadcastCaption(cap, true)
+          scheduleCaptionHide(2800, true)
+        }
+      },
       onFinalUtterance: (speaker, text, source) => {
+        if (stateRef.current?.stage.status !== 'speaking' && stateRef.current?.stage.status !== 'muted') {
+          const windowText = captionWindowForLiveRoom(text, 46)
+          if (windowText) {
+            const cap: LiveCaption = {
+              role: 'room',
+              speaker: speaker || 'Palco',
+              text: windowText,
+              updatedAt: Date.now(),
+            }
+            setLocalCaption(cap)
+            broadcastCaption(cap, true)
+            scheduleCaptionHide(2800, true)
+          }
+        }
         api
           .appendTranscript({ speaker, role: 'room', text, source })
           .then(() => {
@@ -260,7 +455,7 @@ export default function App() {
     fetchState()
     notifyPeers()
     await controller.start()
-  }, [micMode, fetchState, notifyPeers])
+  }, [micMode, fetchState, notifyPeers, clearCaptionHideTimer, broadcastCaption, scheduleCaptionHide])
 
   const handleGrantFloor = useCallback(
     async (editedSpeech?: string) => {
@@ -286,14 +481,34 @@ export default function App() {
   }, [fetchState, notifyPeers])
 
   const handleKillSwitch = useCallback(async () => {
+    if (stateRef.current?.stage.status === 'muted') {
+      clearCaptionHideTimer()
+      setLocalCaption(null)
+      broadcastCaption(null, false)
+      await api
+        .updateStage({
+          status: micMode !== 'off' ? 'listening' : 'idle',
+          subtitle: '',
+          liveCaption: null,
+        })
+        .catch(() => {})
+      setNotice('Sarah riattivata.')
+      await fetchState()
+      notifyPeers()
+      return
+    }
     playerRef.current?.stop()
     micRef.current?.setEchoGate(false)
+    clearCaptionHideTimer()
+    setLocalCaption(null)
+    setAudioBlocked(false)
+    broadcastCaption(null, false)
     setTelemetry((prev) => ({ ...prev, speaking: false, mouthLevel: 0, rms: 0, bands: Array(12).fill(0) }))
     await api.killSwitch().catch(() => {})
-    setNotice('Signal cut: Sarah interrotta manualmente.')
+    setNotice('Signal cut: Sarah interrotta manualmente (premi K per riattivare).')
     await fetchState()
     notifyPeers()
-  }, [fetchState, notifyPeers])
+  }, [fetchState, notifyPeers, micMode, clearCaptionHideTimer, broadcastCaption])
 
   const handleEvaluateDebate = useCallback(
     async (force: boolean) => {
@@ -386,7 +601,7 @@ export default function App() {
     setBusyAction('Sincronizzazione domande /sarah...')
     try {
       const res = await api.syncAudienceFeed()
-      setNotice(res.ok ? `Importate ${res.imported} nuove domande da /sarah.` : res.error || 'Feed Embed non collegato.')
+      setNotice(res.ok ? `Importate ${res.imported} nuove domande da /sarah.` : 'Feed automatico Embed /sarah non ancora esposto da Cora: puoi incollare/aggiungere le domande qui a mano.')
       await fetchState()
       notifyPeers()
     } finally {
@@ -450,6 +665,16 @@ export default function App() {
     handleSpeakCue,
   ])
 
+  const effectiveLiveCaption = useMemo<LiveCaption | null>(() => {
+    if (!state || state.stage.status === 'muted') return null
+    if (localCaption && localCaption.text.trim()) return localCaption
+    const remote = state.stage.liveCaption
+    if (remote && remote.text.trim() && Date.now() - remote.updatedAt < 4500) {
+      return remote
+    }
+    return null
+  }, [state, localCaption])
+
   if (!authChecked) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center font-mono text-xs text-muted-foreground">
@@ -486,7 +711,7 @@ export default function App() {
         isStandalone
         reducedMotion={reducedMotion}
         onToggleMic={handleToggleMic}
-        onToggleAudio={() => setAudioEnabled((v) => !v)}
+        onToggleAudio={handleToggleAudio}
         onGrantFloor={handleGrantFloor}
         onDismissRequest={handleDismissRequest}
         onKillSwitch={handleKillSwitch}
@@ -509,18 +734,21 @@ export default function App() {
         telemetry={telemetry}
         micMode={micMode}
         interimText={interimText}
+        liveCaption={effectiveLiveCaption}
         audioEnabled={audioEnabled}
+        audioBlocked={audioBlocked}
         pureStage={isPureStage}
         reducedMotion={reducedMotion}
         onToggleRegia={() => setRegiaOpen((v) => !v)}
-        onToggleAudio={() => setAudioEnabled((v) => !v)}
+        onToggleAudio={handleToggleAudio}
+        onUnlockAudio={handleUnlockAudio}
         onGrantFloor={() => handleGrantFloor()}
         onDismissRequest={handleDismissRequest}
         onKillSwitch={handleKillSwitch}
       />
 
       {regiaOpen && (
-        <div className="fixed inset-0 z-40 bg-black/95 overflow-y-auto">
+        <div className="fixed inset-0 z-40 bg-black/95 overflow-y-auto lg:overflow-hidden">
           <RegiaPanel
             state={state}
             capabilities={capabilities}
@@ -536,7 +764,7 @@ export default function App() {
             reducedMotion={reducedMotion}
             onClose={() => setRegiaOpen(false)}
             onToggleMic={handleToggleMic}
-            onToggleAudio={() => setAudioEnabled((v) => !v)}
+            onToggleAudio={handleToggleAudio}
             onGrantFloor={handleGrantFloor}
             onDismissRequest={handleDismissRequest}
             onKillSwitch={handleKillSwitch}

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const CORPUS_STOPWORDS = new Set([
+  // English stopwords
   "the", "and", "that", "this", "with", "from", "have", "your", "what", "about",
   "they", "them", "there", "their", "been", "were", "will", "would", "could", "should",
   "into", "just", "like", "then", "than", "when", "where", "which", "while", "some",
@@ -9,15 +10,36 @@ const CORPUS_STOPWORDS = new Set([
   "didnt", "isnt", "aint", "youre", "hes", "shes", "theyre", "going", "gonna",
   "yeah", "okay", "right", "well", "look", "come", "take", "make", "want", "need",
   "think", "tell", "said", "says", "very", "much", "good", "time",
-  "della", "delle", "dello", "degli", "nella", "nelle", "nello", "negli",
-  "sulla", "sulle", "sullo", "sugli", "alla", "alle", "allo", "agli",
-  "come", "cosa", "sono", "siamo", "avete", "hanno", "questo", "questa",
-  "questi", "queste", "quello", "quella", "perche", "anche", "quando",
-  "dove", "tutto", "tutta", "tutti", "tutte", "molto", "poco", "sempre",
-  "solo", "stato", "stata", "essere", "fare", "dire", "oggi", "qui", "noi",
-  "voi", "loro", "erano", "fatto", "dopo", "prima", "senza", "dentro", "fuori",
-  "ancora", "proprio", "abbiamo", "aveva", "avevo", "avevi", "eravamo", "puoi",
-  "qual", "quale", "quali", "fine", "storia", "raccontami", "parlami", "dimmi",
+  "is", "am", "are", "was", "be", "to", "of", "on", "at", "by", "for", "as", "an",
+  "or", "if", "it", "my", "we", "he", "me", "us", "up", "do", "go", "so", "no", "in",
+  "not", "you", "she", "him", "her", "his", "our", "out", "all", "but", "can", "did",
+  "get", "got", "had", "has", "how", "its", "let", "now", "one", "see", "too", "two",
+  "way", "who", "why", "yes", "yet", "off", "own", "any", "has", "was",
+  // Italian articles, prepositions, pronouns, conjunctions & common filler verbs
+  "il", "lo", "la", "le", "li", "un", "una", "uno", "gli",
+  "di", "da", "su", "al", "ai", "de", "ad", "ed", "se", "ma", "ne",
+  "mi", "ti", "si", "ci", "vi", "io", "tu", "ha", "ho", "fa", "va", "sa", "so", "ok",
+  "del", "dei", "dal", "dai", "nel", "nei", "sul", "sui", "col", "coi", "con", "per",
+  "tra", "fra", "che", "chi", "cui", "non", "piu", "mai", "gia", "ora", "poi", "qua",
+  "della", "delle", "dello", "degli", "dalla", "dalle", "dallo", "dagli",
+  "nella", "nelle", "nello", "negli", "sulla", "sulle", "sullo", "sugli",
+  "alla", "alle", "allo", "agli",
+  "mio", "mia", "miei", "mie", "tuo", "tua", "tuoi", "tue", "suo", "sua", "suoi", "sue",
+  "nostro", "nostra", "nostri", "nostre", "vostro", "vostra", "vostri", "vostre",
+  "come", "cosa", "cose", "sono", "siamo", "avete", "hanno", "hai", "era", "ero", "eri",
+  "sei", "sia", "fai", "vai", "sta", "sto", "stai", "vuoi", "vuole", "puo", "puoi",
+  "deve", "devo", "devi", "questo", "questa", "questi", "queste", "quello", "quella",
+  "quelli", "quelle", "perche", "anche", "quando", "dove", "tutto", "tutta", "tutti",
+  "tutte", "molto", "molti", "molte", "poco", "pochi", "poche", "sempre", "solo", "sola",
+  "stato", "stata", "stati", "state", "essere", "avere", "fare", "dire", "oggi", "qui",
+  "noi", "voi", "loro", "erano", "fatto", "fatta", "fatti", "fatte", "detto", "dice",
+  "diceva", "dici", "dopo", "prima", "senza", "dentro", "fuori", "sopra", "sotto",
+  "verso", "contro", "mentre", "ancora", "proprio", "quindi", "allora", "invece",
+  "oppure", "quasi", "ogni", "altro", "altra", "altri", "altre", "stesso", "stessa",
+  "abbiamo", "aveva", "avevo", "avevi", "eravamo", "qual", "quale", "quali", "quanto",
+  "quanta", "quanti", "quante", "fine", "storia", "parte", "modo", "volta",
+  "raccontami", "racconta", "parlami", "parla", "dimmi", "spiegami", "spiega",
+  "battuta", "scena", "film", "episodio", "puntata", "copione", "domanda", "risposta",
 ]);
 
 const IT_TO_EN_EXACT = {
@@ -31,7 +53,9 @@ const IT_TO_EN_EXACT = {
   ospedale: ["pescadero", "hospital", "silberman", "ward"],
   manicomio: ["pescadero", "hospital", "silberman", "asylum"],
   cella: ["cell", "pescadero", "silberman"],
-  ossa: ["bones", "215", "silberman"],
+  dottor: ["doctor", "silberman"],
+  dottore: ["doctor", "silberman"],
+  ossa: ["bones", "215"],
   nastro: ["tape", "tapes", "recorder"],
   nastri: ["tape", "tapes", "recorder"],
   registratore: ["tape", "recorder"],
@@ -41,7 +65,7 @@ const IT_TO_EN_EXACT = {
   parco: ["playground", "dream", "nuclear"],
   incubo: ["nightmare", "dream", "playground"],
   nucleare: ["nuclear", "blast", "august", "judgment"],
-  bomba: ["bomb", "blast", "detonator", "nuclear"],
+  bomba: ["bomb", "blast", "detonator"],
   detonatore: ["detonator", "dyson", "cyberdyne"],
   leucemia: ["leukemia", "baja", "mexico"],
   bara: ["coffin", "casket", "weapons", "vault"],
@@ -54,6 +78,7 @@ const IT_TO_EN_EXACT = {
   fabbrica: ["factory", "cyberdyne", "press", "hydraulic"],
   pressa: ["press", "hydraulic", "crushed"],
   scuola: ["school", "class", "ferguson", "crestview"],
+  scuole: ["school", "class", "ferguson", "crestview"],
   classe: ["class", "school", "ferguson", "cameron"],
   banca: ["bank", "vault", "safe", "time"],
   cassetta: ["safe", "deposit", "bank", "vault"],
@@ -65,6 +90,7 @@ const IT_TO_EN_EXACT = {
   spalla: ["shoulder", "stitch", "room", "kyle"],
   stanza: ["room", "motel", "tiki", "kyle"],
   motel: ["motel", "room", "tiki", "kyle"],
+  casa: ["house", "home"],
   armi: ["weapons", "guns", "shotgun", "rifle", "enrique"],
   fucile: ["shotgun", "rifle", "weapon", "gun"],
   pistola: ["gun", "pistol", "shoot", "trigger"],
@@ -105,10 +131,20 @@ const IT_TO_EN_EXACT = {
   messaggi: ["texts", "coordinates", "carl", "john"],
   coordinate: ["coordinates", "texts", "carl", "john"],
   paura: ["afraid", "scared", "fear"],
+  tende: ["drapes", "curtains", "carl"],
+  tenda: ["drapes", "curtains", "carl"],
+  coltello: ["knife", "table", "fate"],
+  tavolo: ["table", "knife", "fate"],
+  occhiali: ["sunglasses", "shades"],
+  polizia: ["police", "station", "precinct", "cops"],
+  commissariato: ["police", "station", "precinct"],
+  fiamme: ["fire", "flames", "nuclear"],
+  bambini: ["kids", "children", "playground"],
 };
 
 const IT_TO_EN_PREFIXES = [
   ["piang", ["cry", "crying", "tears"]],
+  ["lacrim", ["cry", "tears"]],
   ["telefon", ["phone", "call", "answering", "ginger"]],
   ["imit", ["mimic", "imitate", "voice", "phone"]],
   ["clon", ["voice", "mimic", "imitate", "phone"]],
@@ -199,26 +235,76 @@ export function formatCorpusLabel(relPath) {
   return { label: base.replace(/\.txt$/i, ""), boost: 1.0, titleHints: tokenizeCorpus(base) };
 }
 
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
-function buildFocusedExcerpt(rawText, queryTerms, maxLen = 520) {
+function buildFocusedExcerpt(rawText, queryTerms, idfMap, maxLen = 520) {
   const compact = String(rawText || "").replace(/\s*\n\s*/g, " / ").trim();
   if (compact.length <= maxLen) return compact;
-  const lower = compact.toLowerCase();
-  let bestPos = -1;
-  let bestWeight = -1;
+
+  const hits = [];
   for (const [term, weight] of queryTerms.entries()) {
     if (term.length < 2) continue;
-    const pos = lower.indexOf(term);
-    if (pos >= 0 && weight > bestWeight) {
-      bestWeight = weight;
-      bestPos = pos;
+    const idf = idfMap ? (idfMap.get(term) || 0) : 1;
+    if (idf <= 0.1) continue;
+    const importance = weight * idf;
+    const re = new RegExp(`\\b${escapeRegExp(term)}\\b`, "gi");
+    let m;
+    let count = 0;
+    while ((m = re.exec(compact)) !== null && count < 8) {
+      hits.push({ pos: m.index, term, importance });
+      count += 1;
     }
   }
-  if (bestPos < 0 || bestPos < maxLen - 160) {
+
+  if (hits.length === 0) {
     return compact.slice(0, maxLen - 3).trimEnd() + "...";
   }
-  const start = Math.max(0, bestPos - 140);
-  const end = Math.min(compact.length, start + maxLen);
+
+  const candidateStarts = new Set([0]);
+  for (const h of hits) {
+    candidateStarts.add(Math.max(0, Math.min(compact.length - maxLen, h.pos - Math.floor(maxLen * 0.28))));
+    candidateStarts.add(Math.max(0, Math.min(compact.length - maxLen, h.pos - Math.floor(maxLen * 0.5))));
+  }
+
+  let bestStart = 0;
+  let bestScore = -1;
+
+  for (const start of candidateStarts) {
+    const end = start + maxLen;
+    const seen = new Map();
+    for (const h of hits) {
+      if (h.pos >= start && h.pos < end) {
+        const prev = seen.get(h.term) || 0;
+        if (h.importance > prev) seen.set(h.term, h.importance);
+      }
+    }
+    let score = 0;
+    for (const val of seen.values()) score += val;
+    if (score > bestScore + 1e-6) {
+      bestScore = score;
+      bestStart = start;
+    }
+  }
+
+  let start = bestStart;
+  let end = Math.min(compact.length, start + maxLen);
+
+  if (start > 0) {
+    const nextSpace = compact.indexOf(" ", start);
+    if (nextSpace > start && nextSpace - start < 24) {
+      start = nextSpace + 1;
+      end = Math.min(compact.length, start + maxLen);
+    }
+  }
+  if (end < compact.length) {
+    const lastSpace = compact.lastIndexOf(" ", end);
+    if (lastSpace > start + Math.floor(maxLen * 0.7)) {
+      end = lastSpace;
+    }
+  }
+
   const slice = compact.slice(start, end).trim();
   return (start > 0 ? "..." : "") + slice + (end < compact.length ? "..." : "");
 }
@@ -379,22 +465,32 @@ export class SarahCorpusIndex {
     if (this.chunks.length === 0) return [];
 
     const weightedTerms = new Map();
-    const addWeight = (term, w) => {
+    const termConcepts = new Map();
+    const addWeight = (term, w, conceptKey = null) => {
       const prev = weightedTerms.get(term) || 0;
       if (w > prev) weightedTerms.set(term, w);
+      if (conceptKey) {
+        let set = termConcepts.get(term);
+        if (!set) {
+          set = new Set();
+          termConcepts.set(term, set);
+        }
+        set.add(conceptKey);
+      }
     };
 
     const directTokens = tokenizeCorpus(queryText);
     const directSet = new Set(directTokens);
     for (const tok of directTokens) {
-      addWeight(tok, 1.0);
-      for (const en of expandItalianToken(tok)) addWeight(en, 0.8);
+      addWeight(tok, 1.0, tok);
+      for (const en of expandItalianToken(tok)) addWeight(en, 0.85, tok);
     }
 
     for (const rawTerm of boostTerms) {
       for (const tok of tokenizeCorpus(rawTerm)) {
-        addWeight(tok, 0.42);
-        for (const en of expandItalianToken(tok)) addWeight(en, 0.34);
+        if (tok === "sarah" || tok === "john" || tok === "connor" || tok === "terminator") continue;
+        addWeight(tok, 0.16, null);
+        for (const en of expandItalianToken(tok)) addWeight(en, 0.12, null);
       }
     }
 
@@ -403,19 +499,27 @@ export class SarahCorpusIndex {
     const k1 = 1.2;
     const b = 0.75;
     const scores = new Map();
-    const matchedCounts = new Map();
+    const matchedConcepts = new Map();
 
     for (const [term, weight] of weightedTerms.entries()) {
       const list = this.postings.get(term);
       if (!list) continue;
       const idf = this.idf.get(term) || 0;
       if (idf <= 0.1) continue;
+      const concepts = termConcepts.get(term);
       for (const { idx, tf } of list) {
         const doc = this.chunks[idx];
         const denom = tf + k1 * (1 - b + b * (doc.len / this.avgDocLen));
         const bm25 = idf * ((tf * (k1 + 1)) / denom);
         scores.set(idx, (scores.get(idx) || 0) + bm25 * weight);
-        matchedCounts.set(idx, (matchedCounts.get(idx) || 0) + 1);
+        if (concepts) {
+          let cset = matchedConcepts.get(idx);
+          if (!cset) {
+            cset = new Set();
+            matchedConcepts.set(idx, cset);
+          }
+          for (const c of concepts) cset.add(c);
+        }
       }
     }
 
@@ -425,8 +529,8 @@ export class SarahCorpusIndex {
     const ranked = [];
     for (const [idx, baseScore] of scores.entries()) {
       const doc = this.chunks[idx];
-      const uniqueHits = matchedCounts.get(idx) || 1;
-      const coverageBonus = uniqueHits >= 2 ? 1 + Math.min(0.45, (uniqueHits - 1) * 0.14) : 1;
+      const uniqueConcepts = matchedConcepts.get(idx)?.size || 0;
+      const coverageBonus = uniqueConcepts >= 2 ? 1 + Math.min(0.85, (uniqueConcepts - 1) * 0.28) : 1;
       let titleMatches = 0;
       for (const tok of directSet) {
         if (tok !== "terminator" && tok !== "sarah" && doc.titleHintSet.has(tok)) {
@@ -459,7 +563,7 @@ export class SarahCorpusIndex {
       prevIndices.push(item.doc.chunkIndex);
       pickedChunksByFile.set(file, prevIndices);
 
-      const excerpt = buildFocusedExcerpt(item.doc.text, weightedTerms, 520);
+      const excerpt = buildFocusedExcerpt(item.doc.text, weightedTerms, this.idf, 520);
 
       results.push({
         file: item.doc.file,

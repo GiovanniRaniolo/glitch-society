@@ -683,15 +683,125 @@ test("sarah-live indexes all 40 local copioni files when available", async () =>
   assert.equal(summary.corpusFilesCount, 40);
   assert.ok(summary.corpusChunksCount > 1500);
 
-  const silberman = bank.searchCorpus("dottor Silberman 215 ossa");
-  assert.ok(silberman.length > 0 && /215 bones/i.test(silberman[0].excerpt));
+  const silbermanCtx = bank.selectContext("Cosa hai detto al dottor Silberman sulle 215 ossa?", { corpusLimit: 3 });
+  assert.ok(silbermanCtx.scriptExcerpts.length > 0 && /215 bones/i.test(silbermanCtx.scriptExcerpts[0].excerpt));
 
-  const darkFate = bank.searchCorpus("Dark Fate non ti chiamerò mai Carl");
-  assert.ok(darkFate.length > 0 && /call you Carl/i.test(darkFate[0].excerpt));
+  const darkFateCtx = bank.selectContext("Perché in Dark Fate non lo vuoi chiamare Carl?", { corpusLimit: 3 });
+  assert.ok(darkFateCtx.scriptExcerpts.length > 0 && /call you Carl/i.test(darkFateCtx.scriptExcerpts[0].excerpt));
 
-  const salvation = bank.searchCorpus("nastro 28 Salvation");
-  assert.ok(salvation.some((h) => /tape number 28/i.test(h.excerpt)));
+  const salvationCtx = bank.selectContext("Cosa diceva il nastro 28 in Salvation?", { corpusLimit: 3 });
+  assert.ok(salvationCtx.scriptExcerpts.length > 0 && /tape number 28/i.test(salvationCtx.scriptExcerpts[0].excerpt));
+
+  const dysonCtx = bank.selectContext("Cosa hai detto a Miles Dyson a casa sua?", { corpusLimit: 3 });
+  assert.ok(dysonCtx.scriptExcerpts.length > 0 && /DYSON/i.test(dysonCtx.scriptExcerpts[0].excerpt));
 
   const turk = bank.searchCorpus("TSCC The Turk scacchi Kasparov");
   assert.ok(turk.length > 0 && /TSCC S1E03/i.test(turk[0].label));
+});
+
+test("sarah-live realtime TTS WebSocket token, PCM stream endpoint, and liveCaption + killSwitch lifecycle", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sarah-live-rt-tts-"));
+  const seenTempKeyPayloads = [];
+  const seenTtsPayloads = [];
+
+  const mockFetch = async (url, init = {}) => {
+    const s = String(url);
+    if (s.includes("/v1/auth/temporary-api-key")) {
+      const body = JSON.parse(String(init.body || "{}"));
+      seenTempKeyPayloads.push(body);
+      return new Response(JSON.stringify({ api_key: "temp_tts_key_123", expires_at: "2026-12-12T20:00:00Z" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (s.includes("tts-rt.soniox.com/tts")) {
+      const body = JSON.parse(String(init.body || "{}"));
+      seenTtsPayloads.push(body);
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new Uint8Array(640).fill(12));
+          controller.enqueue(new Uint8Array(640).fill(34));
+          controller.close();
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "Content-Type": "application/octet-stream" },
+      });
+    }
+    return new Response("not found", { status: 404 });
+  };
+
+  const { server } = createSarahLiveApp({
+    env: {
+      SARAH_LIVE_PASSWORD: "pass-rt",
+      SARAH_LIVE_DATA_DIR: dir,
+      GLITCH_SONIOX_API_KEY: "test-soniox-key",
+    },
+    fetchImpl: mockFetch,
+  });
+  t.after(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  const login = await fetch(`${base}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "pass-rt" }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  // 1. Temporary TTS WebSocket token uses usage_type=tts_rt
+  const tokRes = await fetch(`${base}/api/sarah-live/tts/token`, {
+    method: "POST",
+    headers: { Cookie: cookie },
+  });
+  assert.equal(tokRes.status, 200);
+  const tok = await tokRes.json();
+  assert.equal(tok.apiKey, "temp_tts_key_123");
+  assert.equal(tok.wsUrl, "wss://tts-rt.soniox.com/tts-websocket");
+  assert.equal(tok.sampleRate, 24000);
+  assert.equal(tok.audioFormat, "pcm_s16le");
+  assert.equal(seenTempKeyPayloads[0].usage_type, "tts_rt");
+
+  // 2. Fallback PCM stream endpoint streams audio/pcm without buffering
+  const streamRes = await fetch(`${base}/api/sarah-live/tts/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ text: "Prova voce realtime", voice: "Giulia", language: "it", speed: 1.1 }),
+  });
+  assert.equal(streamRes.status, 200);
+  assert.equal(streamRes.headers.get("content-type"), "audio/pcm");
+  assert.equal(streamRes.headers.get("x-sample-rate"), "24000");
+  assert.equal(streamRes.headers.get("x-accel-buffering"), "no");
+  const pcmBuf = Buffer.from(await streamRes.arrayBuffer());
+  assert.equal(pcmBuf.length, 1280);
+  assert.equal(seenTtsPayloads[0].audio_format, "pcm_s16le");
+  assert.equal(seenTtsPayloads[0].sample_rate, 24000);
+
+  // 3. liveCaption updates via PATCH /stage and is cleared by POST /kill
+  const capRes = await fetch(`${base}/api/sarah-live/stage`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ liveCaption: { role: "room", speaker: "Speaker 1", text: "Ciao dal palco" } }),
+  });
+  assert.equal(capRes.status, 200);
+  const capData = await capRes.json();
+  assert.equal(capData.stage.liveCaption.role, "room");
+  assert.equal(capData.stage.liveCaption.text, "Ciao dal palco");
+
+  const killRes = await fetch(`${base}/api/sarah-live/kill`, {
+    method: "POST",
+    headers: { Cookie: cookie },
+  });
+  assert.equal(killRes.status, 200);
+  const killData = await killRes.json();
+  assert.equal(killData.stage.status, "muted");
+  assert.equal(killData.stage.liveCaption, null);
+  assert.equal(killData.stage.subtitle, "");
 });

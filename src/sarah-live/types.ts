@@ -74,9 +74,17 @@ export interface ArtifactSyncState {
   dirtyCount: number
 }
 
+export interface LiveCaption {
+  role: 'sarah' | 'room'
+  speaker: string
+  text: string
+  updatedAt: number
+}
+
 export interface LiveStageState {
   status: StageStatus
   subtitle: string
+  liveCaption?: LiveCaption | null
   speakerLabel: string
   activeSpeech: ActiveSpeech | null
   shadesOn: boolean

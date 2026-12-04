@@ -1,6 +1,8 @@
 const DEFAULT_API = "https://api.soniox.com";
 const DEFAULT_TTS_URL = "https://tts-rt.soniox.com/tts";
 const DEFAULT_STT_WS = "wss://stt-rt.soniox.com/transcribe-websocket";
+const DEFAULT_TTS_WS = "wss://tts-rt.soniox.com/tts-websocket";
+const TTS_SAMPLE_RATE = 24000;
 const STT_ASYNC_MODEL = "stt-async-v5";
 const STT_RT_MODEL = "stt-rt-v6";
 const TTS_MODEL = "tts-rt-v2";
@@ -35,11 +37,12 @@ export class SonioxError extends Error {
 }
 
 export class SonioxClient {
-  constructor({ apiKey = "", apiBase = DEFAULT_API, ttsUrl = DEFAULT_TTS_URL, sttWsUrl = DEFAULT_STT_WS, fetchImpl = fetch } = {}) {
+  constructor({ apiKey = "", apiBase = DEFAULT_API, ttsUrl = DEFAULT_TTS_URL, sttWsUrl = DEFAULT_STT_WS, ttsWsUrl = DEFAULT_TTS_WS, fetchImpl = fetch } = {}) {
     this.apiKey = String(apiKey || "").trim();
     this.apiBase = String(apiBase || DEFAULT_API).replace(/\/+$/, "");
     this.ttsUrl = String(ttsUrl || DEFAULT_TTS_URL);
     this.sttWsUrl = String(sttWsUrl || DEFAULT_STT_WS);
+    this.ttsWsUrl = String(ttsWsUrl || DEFAULT_TTS_WS);
     this.fetchImpl = fetchImpl;
     this.voicesCache = { items: null, at: 0 };
   }
@@ -82,6 +85,59 @@ export class SonioxClient {
       expiresAt: data.expires_at || "",
       wsUrl: this.sttWsUrl,
       model: STT_RT_MODEL,
+    };
+  }
+
+  async createRealtimeTtsToken({ expiresInSeconds = 300, maxSessionDurationSeconds = 120 } = {}) {
+    const ttl = Math.max(60, Math.min(3600, Math.floor(Number(expiresInSeconds) || 300)));
+    const maxDur = Math.max(30, Math.min(300, Math.floor(Number(maxSessionDurationSeconds) || 120)));
+    const res = await this.request(`${this.apiBase}/v1/auth/temporary-api-key`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        usage_type: "tts_rt",
+        expires_in_seconds: ttl,
+        max_session_duration_seconds: maxDur,
+        client_reference_id: "glitch-sarah-live",
+      }),
+      timeoutMs: 15000,
+    });
+    const data = await res.json();
+    if (!data?.api_key) throw new SonioxError("Soniox non ha restituito una temporary API key TTS.", 502);
+    return {
+      apiKey: data.api_key,
+      expiresAt: data.expires_at || "",
+      wsUrl: this.ttsWsUrl,
+      model: TTS_MODEL,
+      sampleRate: TTS_SAMPLE_RATE,
+      audioFormat: "pcm_s16le",
+    };
+  }
+
+  async synthesizeStream(text, { voice = "Giulia", language = "it", speed = 1.08, sampleRate = TTS_SAMPLE_RATE } = {}) {
+    const spoken = cleanForSpeech(text);
+    if (!spoken) throw new SonioxError("Testo da pronunciare vuoto.", 400);
+    const clampedSpeed = Math.min(1.3, Math.max(0.7, Number(speed) || 1.08));
+    const rate = [16000, 24000, 44100, 48000].includes(Number(sampleRate)) ? Number(sampleRate) : TTS_SAMPLE_RATE;
+    const res = await this.request(this.ttsUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: TTS_MODEL,
+        language: language || "it",
+        voice: voice || "Giulia",
+        audio_format: "pcm_s16le",
+        sample_rate: rate,
+        speed: Number(clampedSpeed.toFixed(2)),
+        text: spoken,
+      }),
+      timeoutMs: 45000,
+    });
+    return {
+      stream: res.body,
+      contentType: "audio/pcm",
+      sampleRate: rate,
+      spokenText: spoken,
     };
   }
 
