@@ -25,6 +25,31 @@ export function resolveApiOrigin(): string {
 const API_ORIGIN = resolveApiOrigin()
 const BASE = `${API_ORIGIN}/api/sarah-live`
 const CREDENTIALS: RequestCredentials = API_ORIGIN ? 'include' : 'same-origin'
+const SESSION_TOKEN_KEY = 'sarah_live_session_token_v1'
+
+function getSessionToken(): string {
+  if (typeof window === 'undefined') return ''
+  try {
+    return window.localStorage.getItem(SESSION_TOKEN_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+function setSessionToken(token: string | undefined) {
+  if (typeof window === 'undefined') return
+  try {
+    if (token) window.localStorage.setItem(SESSION_TOKEN_KEY, token)
+    else window.localStorage.removeItem(SESSION_TOKEN_KEY)
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const token = getSessionToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
 
 export class ApiError extends Error {
   status: number
@@ -39,6 +64,7 @@ async function reqJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     credentials: CREDENTIALS,
     ...init,
     headers: {
+      ...authHeaders(),
       ...(init.body && !(init.body instanceof Blob) ? { 'Content-Type': 'application/json' } : {}),
       ...(init.headers || {}),
     },
@@ -53,6 +79,7 @@ async function reqJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
   if (!res.ok) {
+    if (res.status === 401 && path !== '/auth/login') setSessionToken('')
     throw new ApiError(String(data.error || `Errore HTTP ${res.status}`), res.status)
   }
   return data as T
@@ -60,12 +87,21 @@ async function reqJson<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   authStatus: () => reqJson<{ protected: boolean; configured: boolean; authenticated: boolean }>('/auth/status'),
-  login: (password: string) =>
-    reqJson<{ ok: boolean; authenticated: boolean }>('/auth/login', {
+  login: async (password: string) => {
+    const res = await reqJson<{ ok: boolean; authenticated: boolean; token?: string }>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ password }),
-    }),
-  logout: () => reqJson<{ ok: boolean }>('/auth/logout', { method: 'POST' }),
+    })
+    if (res.token) setSessionToken(res.token)
+    return res
+  },
+  logout: async () => {
+    try {
+      return await reqJson<{ ok: boolean }>('/auth/logout', { method: 'POST' })
+    } finally {
+      setSessionToken('')
+    }
+  },
 
   getState: () => reqJson<{ state: LiveSessionState; capabilities: Capabilities }>('/state'),
   updateSettings: (patch: Partial<LiveSettings>) =>
@@ -106,6 +142,22 @@ export const api = {
       { method: 'POST' }
     ),
   exportUrl: () => `${BASE}/artifact/export`,
+  downloadTranscript: async () => {
+    const res = await fetch(`${BASE}/artifact/export`, {
+      credentials: CREDENTIALS,
+      headers: authHeaders(),
+    })
+    if (!res.ok) throw new ApiError(`Export HTTP ${res.status}`, res.status)
+    const blob = await res.blob()
+    const href = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = href
+    a.download = 'sarah-live.md'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    window.setTimeout(() => URL.revokeObjectURL(href), 5000)
+  },
 
   evaluateDebate: (options: { force?: boolean; sensitivity?: 'low' | 'medium' | 'high' } = {}) =>
     reqJson<{ wantsToSpeak: boolean; pendingRequest?: PendingRequest; reason?: string; revision: number }>('/debate/evaluate', {
@@ -143,7 +195,7 @@ export const api = {
     const res = await fetch(`${BASE}/tts/stream`, {
       method: 'POST',
       credentials: CREDENTIALS,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       signal,
     })
@@ -157,7 +209,7 @@ export const api = {
     const res = await fetch(`${BASE}/tts/speak`, {
       method: 'POST',
       credentials: CREDENTIALS,
-      headers: { 'Content-Type': 'application/json' },
+      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
     if (!res.ok) {

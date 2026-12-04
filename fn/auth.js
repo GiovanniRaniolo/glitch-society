@@ -99,6 +99,7 @@ export function createAuth({ password = "", secret = "", allowUnprotected = fals
       `Max-Age=${maxAgeSeconds}`,
     ];
     if (secure || (crossOrigin && sameSite === "SameSite=None")) parts.push("Secure");
+    if (crossOrigin && sameSite === "SameSite=None") parts.push("Partitioned");
     return parts.join("; ");
   }
 
@@ -106,6 +107,10 @@ export function createAuth({ password = "", secret = "", allowUnprotected = fals
     if (!isConfigured()) return Boolean(allowUnprotected);
     const headerPw = req.headers["x-sarah-password"];
     if (typeof headerPw === "string" && headerPw.length > 0 && safeEqual(headerPw, configuredPassword)) {
+      return true;
+    }
+    const authHeader = String(req.headers.authorization || "");
+    if (authHeader.startsWith("Bearer ") && verifyToken(authHeader.slice(7).trim())) {
       return true;
     }
     const cookies = parseCookies(req.headers.cookie);
@@ -134,6 +139,7 @@ export function createAuth({ password = "", secret = "", allowUnprotected = fals
     return {
       ok: true,
       status: 200,
+      token,
       cookie: cookieHeader(req, token, Math.floor(SESSION_TTL_MS / 1000), { crossOrigin }),
     };
   }

@@ -887,14 +887,14 @@ export function RegiaPanel({
                 <Save className="w-3.5 h-3.5" />
                 SALVA SU CORA
               </button>
-              <a
-                href={api.exportUrl()}
-                download
+              <button
+                type="button"
+                onClick={() => void api.downloadTranscript()}
                 className="inline-flex items-center gap-1.5 border border-border bg-black text-foreground hover:border-primary py-2 px-3"
               >
                 <Download className="w-3.5 h-3.5" />
                 .MD
-              </a>
+              </button>
             </div>
           </div>
         </section>

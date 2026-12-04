@@ -1122,6 +1122,16 @@ test("cue count reset (single & all), audience full clear with chatEpoch/embedCl
   assert.equal(okCors.headers.get("access-control-allow-credentials"), "true");
   assert.match(okCors.headers.get("set-cookie") || "", /SameSite=None/);
   const cookie = okCors.headers.get("set-cookie").split(";")[0];
+  const loginBody = await okCors.json();
+  assert.ok(loginBody.token && loginBody.token.startsWith("v1."));
+  const bearerState = await fetch(`${url}/api/sarah-live/state`, {
+    headers: { Origin: "https://glitchsociety.dev", Authorization: `Bearer ${loginBody.token}` },
+  });
+  assert.equal(bearerState.status, 200);
+  const badBearer = await fetch(`${url}/api/sarah-live/state`, {
+    headers: { Origin: "https://glitchsociety.dev", Authorization: "Bearer v1.9999999999999.fake.bad" },
+  });
+  assert.equal(badBearer.status, 401);
 
   const badCors = await fetch(`${url}/api/sarah-live/auth/status`, {
     headers: { Origin: "https://rogue.example" },

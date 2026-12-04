@@ -152,7 +152,7 @@ export function createSarahLiveApp(options = {}) {
       "Access-Control-Allow-Origin": origin,
       "Access-Control-Allow-Credentials": "true",
       "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, X-Sarah-Password",
+      "Access-Control-Allow-Headers": "Content-Type, X-Sarah-Password, Authorization",
       Vary: "Origin",
     });
 
@@ -429,7 +429,7 @@ export function createSarahLiveApp(options = {}) {
       return sendJson(
         res,
         200,
-        { ok: true, authenticated: true },
+        { ok: true, authenticated: true, ...(result.token ? { token: result.token } : {}) },
         result.cookie ? { "Set-Cookie": result.cookie } : {}
       );
     }
