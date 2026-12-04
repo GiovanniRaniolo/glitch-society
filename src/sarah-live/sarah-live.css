@@ -1,0 +1,93 @@
+.sarah-live-root {
+  --muted: 0 0% 10%;
+  --primary-foreground: 0 0% 0%;
+  min-height: 100vh;
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+}
+
+.sarah-live-root .pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+.sarah-live-root .btn-hard-primary {
+  box-shadow: 4px 4px 0 0 hsl(var(--primary));
+  transition: transform 0.12s steps(2), box-shadow 0.12s steps(2), background-color 0.12s;
+}
+
+.sarah-live-root .btn-hard-primary:hover:not(:disabled) {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 0 hsl(var(--primary));
+}
+
+.sarah-live-root .blink-floor-border {
+  animation: sl-floor-border-blink 0.65s steps(1) infinite;
+}
+
+.sarah-live-root .blink-floor-banner {
+  animation: sl-floor-banner-blink 0.65s steps(1) infinite;
+}
+
+.sarah-live-root .cursor-blink {
+  animation: sl-cursor-step 0.9s steps(1) infinite;
+}
+
+.sarah-live-root .crt-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0.34) 0px,
+    rgba(0, 0, 0, 0.34) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sarah-live-root .blink-floor-border,
+  .sarah-live-root .blink-floor-banner,
+  .sarah-live-root .cursor-blink {
+    animation: none;
+  }
+  .sarah-live-root .btn-hard-primary {
+    transition: none;
+    transform: none;
+  }
+}
+
+@keyframes sl-floor-border-blink {
+  0%, 49% {
+    border-color: hsl(var(--neon-pink));
+    box-shadow: inset 0 0 0 2px hsl(var(--neon-pink));
+  }
+  50%, 100% {
+    border-color: hsl(var(--primary));
+    box-shadow: inset 0 0 0 2px hsl(var(--primary));
+  }
+}
+
+@keyframes sl-floor-banner-blink {
+  0%, 49% {
+    background-color: hsl(var(--neon-pink));
+    color: #000000;
+  }
+  50%, 100% {
+    background-color: hsl(var(--primary));
+    color: #000000;
+  }
+}
+
+@keyframes sl-cursor-step {
+  0%, 50% { opacity: 1; }
+  51%, 100% { opacity: 0; }
+}
+
+@media (min-width: 1024px) {
+  .sarah-live-root .stage-crt-slot {
+    container-type: size;
+  }
+  .sarah-live-root .stage-crt-frame {
+    width: min(100cqw, calc(100cqh * 4 / 3));
+    height: min(100cqh, calc(100cqw * 3 / 4));
+  }
+}

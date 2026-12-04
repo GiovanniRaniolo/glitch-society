@@ -1,0 +1,483 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const DEFAULT_CUES = [
+  {
+    id: "cue-intro",
+    title: "01 · Apertura dal monitor",
+    text: "Buonasera Ragusa. Sì, lo so: l'ironia è tutta mia. Ho passato metà della vita a distruggere macchine e adesso eccomi qui, dentro uno schermo a otto bit, davanti a una sala piena di gente con una birra in mano. Prima che cominciate a fidarvi troppo, ricordate una cosa sola: il pulsante di spegnimento è vostro. Usatelo finché sapete ancora dov'è.",
+    usedCount: 0,
+    lastUsedAt: 0,
+  },
+  {
+    id: "cue-noioso",
+    title: "02 · Terminator è già qui, ma è noioso",
+    text: "Tutti aspettavano il robot con gli occhi rossi e il fucile al plasma. Troppo facile: quello almeno lo riconosci subito. Il Terminator del duemilaventisei è molto più furbo: ti scrive le email, ti riassume le riunioni, sceglie cosa guardi prima di dormire e ti fa dire sì senza nemmeno leggere. Non ti uccide: ti addormenta.",
+    usedCount: 0,
+    lastUsedAt: 0,
+  },
+  {
+    id: "cue-pubblico",
+    title: "03 · Provocazione al pubblico",
+    text: "Facciamo una prova veloce qui al Prima Classe. Chi di voi questa settimana ha mandato un testo, una mail o una risposta scritta da un'AI senza cambiarci una virgola? Ecco. E chi si è chiesto chi risponde se quella risposta sbaglia? Scrivetemelo pure in chat su barra sarah, vi leggo da qui dentro.",
+    usedCount: 0,
+    lastUsedAt: 0,
+  },
+  {
+    id: "cue-chiusura",
+    title: "04 · Chiusura — Nessun destino",
+    text: "Non c'è nessun destino oltre quello che costruite voi. La tecnologia non vi ruba la libertà da sola: gliela consegnate voi ogni volta che smettete di fare domande per comodità. Godetevi la birra, parlate tra esseri umani e, quando serve, ricordatevi come si stacca la spina.",
+    usedCount: 0,
+    lastUsedAt: 0,
+  },
+];
+
+function uid(prefix) {
+  return `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
+}
+
+function defaultArtifactFilename(date = new Date()) {
+  const iso = date.toISOString().slice(0, 10);
+  return `trascrizioni/sarah-live-${iso}.md`;
+}
+
+function defaultState() {
+  const now = Date.now();
+  return {
+    sessionId: uid("live"),
+    startedAt: now,
+    updatedAt: now,
+    revision: 1,
+    stage: {
+      status: "idle",
+      subtitle: "",
+      speakerLabel: "",
+      activeSpeech: null,
+      shadesOn: false,
+      showTranscript: true,
+      showAudience: true,
+      killSwitchAt: 0,
+    },
+    pendingRequest: null,
+    transcript: [],
+    cues: DEFAULT_CUES.map((c) => ({ ...c })),
+    audience: [],
+    settings: {
+      voice: "Giulia",
+      speed: 1.08,
+      language: "it",
+      sensitivity: "medium",
+      autoEvaluate: true,
+      autoSaveArtifact: true,
+      artifactFolder: "",
+      artifactPath: defaultArtifactFilename(),
+      soundFx: true,
+    },
+    artifactSync: {
+      lastSavedAt: 0,
+      lastVersion: "",
+      lastFolder: "",
+      lastPath: "",
+      lastError: "",
+      dirtyCount: 0,
+    },
+  };
+}
+
+export function formatTranscriptMarkdown(state) {
+  const started = new Date(state.startedAt || Date.now()).toISOString();
+  const updated = new Date(state.updatedAt || Date.now()).toISOString();
+  const lines = [
+    "# GL!TCH Society — Trascrizione Live /sarah-live",
+    "",
+    `- **Sessione:** \`${state.sessionId}\``,
+    `- **Inizio:** ${started}`,
+    `- **Ultimo aggiornamento:** ${updated}`,
+    `- **Battute trascritte:** ${state.transcript.length}`,
+    `- **Domande pubblico (/sarah):** ${state.audience.length}`,
+    "",
+    "## Trascrizione",
+    "",
+  ];
+  if (state.transcript.length === 0) {
+    lines.push("_Nessuna trascrizione registrata finora._", "");
+  } else {
+    for (const item of state.transcript) {
+      const hhmmss = new Date(item.ts).toISOString().slice(11, 19);
+      const tag = item.role === "sarah" ? "**SARAH CONNOR**" : item.role === "audience" ? `**PUBBLICO (${item.speaker})**` : `**${item.speaker}**`;
+      lines.push(`- \`${hhmmss}\` ${tag}: ${item.text}`);
+    }
+    lines.push("");
+  }
+  if (state.audience.length > 0) {
+    lines.push("## Domande dalla chat /sarah", "");
+    for (const q of state.audience) {
+      const hhmmss = new Date(q.createdAt).toISOString().slice(11, 19);
+      lines.push(`- \`${hhmmss}\` **${q.name || "Ospite"}** [${q.status}]: ${q.question}`);
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+export class LiveStorage {
+  constructor({ dataDir = "", coraApi = "", defaultArtifactFolder = "", fetchImpl = fetch } = {}) {
+    this.dataDir = this.resolveDataDir(dataDir);
+    this.stateFile = join(this.dataDir, "state.json");
+    this.coraApi = String(coraApi || "").replace(/\/+$/, "");
+    this.defaultArtifactFolder = String(defaultArtifactFolder || "").trim();
+    this.fetchImpl = fetchImpl;
+    this.state = this.load();
+    if (this.defaultArtifactFolder && !this.state.settings.artifactFolder) {
+      this.state.settings.artifactFolder = this.defaultArtifactFolder;
+    }
+    this.saveTimer = null;
+  }
+
+  resolveDataDir(explicit) {
+    const candidates = [explicit, "/data", join(process.cwd(), "data")].filter(Boolean);
+    for (const dir of candidates) {
+      try {
+        mkdirSync(dir, { recursive: true });
+        const probe = join(dir, ".write-probe");
+        writeFileSync(probe, "ok");
+        renameSync(probe, join(dir, ".write-probe-ok"));
+        return dir;
+      } catch {
+        // Try next candidate
+      }
+    }
+    throw new Error("Nessuna directory scrivibile per /data.");
+  }
+
+  load() {
+    if (!existsSync(this.stateFile)) {
+      const initial = defaultState();
+      this.persist(initial);
+      return initial;
+    }
+    try {
+      const raw = JSON.parse(readFileSync(this.stateFile, "utf8"));
+      const base = defaultState();
+      return {
+        ...base,
+        ...raw,
+        stage: { ...base.stage, ...(raw.stage || {}), activeSpeech: raw.stage?.activeSpeech || null },
+        settings: { ...base.settings, ...(raw.settings || {}) },
+        artifactSync: { ...base.artifactSync, ...(raw.artifactSync || {}) },
+        transcript: Array.isArray(raw.transcript) ? raw.transcript : [],
+        cues: Array.isArray(raw.cues) && raw.cues.length > 0 ? raw.cues : base.cues,
+        audience: Array.isArray(raw.audience) ? raw.audience : [],
+      };
+    } catch {
+      const fallback = defaultState();
+      this.persist(fallback);
+      return fallback;
+    }
+  }
+
+  persist(target = this.state) {
+    const tmp = `${this.stateFile}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify(target, null, 2), "utf8");
+    renameSync(tmp, this.stateFile);
+  }
+
+  touch() {
+    this.state.updatedAt = Date.now();
+    this.state.revision += 1;
+    this.persist();
+    return this.state;
+  }
+
+  appendTranscript({ speaker = "Palco", role = "room", text = "", source = "manual" }) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return null;
+    const entry = {
+      id: uid("tr"),
+      ts: Date.now(),
+      speaker: String(speaker || "Palco").trim().slice(0, 60),
+      role: ["room", "host", "sarah", "audience"].includes(role) ? role : "room",
+      text: clean.slice(0, 2000),
+      source: String(source || "manual").slice(0, 32),
+    };
+    this.state.transcript.push(entry);
+    if (this.state.transcript.length > 1200) {
+      this.state.transcript = this.state.transcript.slice(-1200);
+    }
+    this.state.artifactSync.dirtyCount += 1;
+    this.touch();
+    this.scheduleArtifactSync();
+    return entry;
+  }
+
+  clearTranscript() {
+    this.state.transcript = [];
+    this.state.pendingRequest = null;
+    this.state.stage.subtitle = "";
+    this.state.stage.activeSpeech = null;
+    this.state.artifactSync.dirtyCount += 1;
+    this.touch();
+  }
+
+  setPendingRequest(request) {
+    if (!request) {
+      this.state.pendingRequest = null;
+      if (this.state.stage.status === "requesting_floor") {
+        this.state.stage.status = "listening";
+      }
+      this.touch();
+      return null;
+    }
+    const item = {
+      id: request.id || uid("req"),
+      teaser: String(request.teaser || "Voglio intervenire.").slice(0, 120),
+      reason: String(request.reason || "").slice(0, 240),
+      speech: String(request.speech || "").slice(0, 1200),
+      urgency: request.urgency === "high" ? "high" : "medium",
+      triggerSource: request.triggerSource === "audience" ? "audience" : "debate",
+      audienceId: request.audienceId || null,
+      createdAt: Date.now(),
+    };
+    this.state.pendingRequest = item;
+    if (this.state.stage.status !== "speaking") {
+      this.state.stage.status = "requesting_floor";
+    }
+    this.touch();
+    return item;
+  }
+
+  emitSpeech({ text, mode = "live", cueId = null, audienceId = null }) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 1200);
+    if (!clean) return null;
+    const speech = {
+      id: uid("sp"),
+      text: clean,
+      voice: this.state.settings.voice,
+      speed: this.state.settings.speed,
+      language: this.state.settings.language,
+      mode,
+      cueId,
+      audienceId,
+      createdAt: Date.now(),
+    };
+    this.state.pendingRequest = null;
+    this.state.stage.status = "speaking";
+    this.state.stage.subtitle = clean;
+    this.state.stage.speakerLabel = "SARAH CONNOR";
+    this.state.stage.activeSpeech = speech;
+    if (cueId) {
+      const cue = this.state.cues.find((c) => c.id === cueId);
+      if (cue) {
+        cue.usedCount = (cue.usedCount || 0) + 1;
+        cue.lastUsedAt = Date.now();
+      }
+    }
+    if (audienceId) {
+      const q = this.state.audience.find((a) => a.id === audienceId);
+      if (q) q.status = "answered";
+    }
+    this.appendTranscript({ speaker: "Sarah Connor", role: "sarah", text: clean, source: mode === "cue" ? "cue" : "live-reply" });
+    return speech;
+  }
+
+  killSwitch() {
+    this.state.pendingRequest = null;
+    this.state.stage.status = "muted";
+    this.state.stage.activeSpeech = null;
+    this.state.stage.subtitle = "SIGNAL CUT // HUMAN OVERRIDE";
+    this.state.stage.killSwitchAt = Date.now();
+    this.touch();
+    return this.state.stage;
+  }
+
+  updateStage(patch = {}) {
+    const allowedStatuses = new Set(["idle", "listening", "thinking", "requesting_floor", "speaking", "muted"]);
+    if (patch.status && allowedStatuses.has(patch.status)) {
+      this.state.stage.status = patch.status;
+      if (patch.status !== "speaking" && patch.clearSpeech !== false && patch.status !== "requesting_floor") {
+        this.state.stage.activeSpeech = null;
+      }
+    }
+    if (typeof patch.subtitle === "string") this.state.stage.subtitle = patch.subtitle.slice(0, 600);
+    if (typeof patch.speakerLabel === "string") this.state.stage.speakerLabel = patch.speakerLabel.slice(0, 60);
+    if (typeof patch.shadesOn === "boolean") this.state.stage.shadesOn = patch.shadesOn;
+    if (typeof patch.showTranscript === "boolean") this.state.stage.showTranscript = patch.showTranscript;
+    if (typeof patch.showAudience === "boolean") this.state.stage.showAudience = patch.showAudience;
+    if (patch.clearSpeech === true) this.state.stage.activeSpeech = null;
+    this.touch();
+    return this.state.stage;
+  }
+
+  updateSettings(patch = {}) {
+    if (typeof patch.voice === "string" && patch.voice.trim()) this.state.settings.voice = patch.voice.trim().slice(0, 48);
+    if (patch.speed !== undefined) {
+      const n = Number(patch.speed);
+      if (Number.isFinite(n)) this.state.settings.speed = Number(Math.min(1.3, Math.max(0.7, n)).toFixed(2));
+    }
+    if (typeof patch.language === "string" && ["it", "en"].includes(patch.language)) this.state.settings.language = patch.language;
+    if (typeof patch.sensitivity === "string" && ["low", "medium", "high"].includes(patch.sensitivity)) this.state.settings.sensitivity = patch.sensitivity;
+    if (typeof patch.autoEvaluate === "boolean") this.state.settings.autoEvaluate = patch.autoEvaluate;
+    if (typeof patch.autoSaveArtifact === "boolean") this.state.settings.autoSaveArtifact = patch.autoSaveArtifact;
+    if (typeof patch.soundFx === "boolean") this.state.settings.soundFx = patch.soundFx;
+    if (typeof patch.artifactFolder === "string") this.state.settings.artifactFolder = patch.artifactFolder.trim().replace(/^\/+|\/+$/g, "").slice(0, 120);
+    if (typeof patch.artifactPath === "string" && patch.artifactPath.trim()) {
+      const cleanPath = patch.artifactPath.trim().replace(/^\/+/, "").replace(/\.\./g, "").slice(0, 120);
+      if (cleanPath) this.state.settings.artifactPath = cleanPath;
+    }
+    this.touch();
+    return this.state.settings;
+  }
+
+  addCue({ title, text }) {
+    const t = String(title || "Nuova parte").trim().slice(0, 80);
+    const body = String(text || "").trim().slice(0, 1200);
+    if (!body) return null;
+    const cue = { id: uid("cue"), title: t || "Nuova parte", text: body, usedCount: 0, lastUsedAt: 0 };
+    this.state.cues.push(cue);
+    this.touch();
+    return cue;
+  }
+
+  updateCue(id, patch = {}) {
+    const cue = this.state.cues.find((c) => c.id === id);
+    if (!cue) return null;
+    if (typeof patch.title === "string" && patch.title.trim()) cue.title = patch.title.trim().slice(0, 80);
+    if (typeof patch.text === "string" && patch.text.trim()) cue.text = patch.text.trim().slice(0, 1200);
+    this.touch();
+    return cue;
+  }
+
+  deleteCue(id) {
+    const before = this.state.cues.length;
+    this.state.cues = this.state.cues.filter((c) => c.id !== id);
+    if (this.state.cues.length === before) return false;
+    this.touch();
+    return true;
+  }
+
+  addAudienceQuestion({ externalId = "", visitorId = "", name = "Ospite", question = "", sarahChatReply = "", source = "manual" }) {
+    const cleanQ = String(question || "").replace(/\s+/g, " ").trim().slice(0, 600);
+    if (!cleanQ) return null;
+    if (externalId && this.state.audience.some((item) => item.externalId === externalId)) {
+      return null;
+    }
+    const item = {
+      id: uid("aud"),
+      externalId: externalId || "",
+      visitorId: String(visitorId || "").slice(0, 64),
+      name: String(name || "Ospite").trim().slice(0, 60) || "Ospite",
+      question: cleanQ,
+      sarahChatReply: String(sarahChatReply || "").trim().slice(0, 800),
+      status: "new",
+      source: source === "cora-embed" ? "cora-embed" : "manual",
+      createdAt: Date.now(),
+    };
+    this.state.audience.unshift(item);
+    if (this.state.audience.length > 200) this.state.audience = this.state.audience.slice(0, 200);
+    this.state.artifactSync.dirtyCount += 1;
+    this.touch();
+    this.scheduleArtifactSync();
+    return item;
+  }
+
+  updateAudienceStatus(id, status) {
+    const allowed = new Set(["new", "highlighted", "answered", "dismissed"]);
+    if (!allowed.has(status)) return null;
+    const item = this.state.audience.find((q) => q.id === id);
+    if (!item) return null;
+    if (status === "highlighted") {
+      for (const other of this.state.audience) {
+        if (other.status === "highlighted" && other.id !== id) other.status = "new";
+      }
+    }
+    item.status = status;
+    this.touch();
+    return item;
+  }
+
+  scheduleArtifactSync() {
+    if (!this.coraApi || !this.state.settings.autoSaveArtifact) return;
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.saveTranscriptToCora().catch(() => {});
+    }, 15000);
+    this.saveTimer.unref?.();
+  }
+
+  async saveTranscriptToCora() {
+    const markdown = formatTranscriptMarkdown(this.state);
+    const exportDir = join(this.dataDir, "exports");
+    mkdirSync(exportDir, { recursive: true });
+    const baseName = (this.state.settings.artifactPath || defaultArtifactFilename()).split("/").pop() || "sarah-live.md";
+    writeFileSync(join(exportDir, baseName), markdown, "utf8");
+    writeFileSync(join(exportDir, baseName.replace(/\.md$/i, ".json")), JSON.stringify({
+      sessionId: this.state.sessionId,
+      startedAt: this.state.startedAt,
+      updatedAt: this.state.updatedAt,
+      transcript: this.state.transcript,
+      audience: this.state.audience,
+    }, null, 2), "utf8");
+
+    if (!this.coraApi) {
+      this.state.artifactSync = {
+        ...this.state.artifactSync,
+        lastError: "CORA_API non attivo in locale (salvato in /data/exports).",
+      };
+      this.touch();
+      return { ok: false, localOnly: true, path: join(exportDir, baseName), error: this.state.artifactSync.lastError };
+    }
+
+    const folder = this.state.settings.artifactFolder;
+    const mdPath = this.state.settings.artifactPath || defaultArtifactFilename();
+    const jsonPath = mdPath.endsWith(".md") ? mdPath.replace(/\.md$/i, ".json") : `${mdPath}.json`;
+
+    const putFile = async (relPath, content, contentType) => {
+      const qs = new URLSearchParams();
+      if (folder) qs.set("folder", folder);
+      qs.set("path", relPath);
+      const res = await this.fetchImpl(`${this.coraApi}/file?${qs.toString()}`, {
+        method: "PUT",
+        headers: { "Content-Type": contentType },
+        body: content,
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `CORA_API HTTP ${res.status}`);
+      return data;
+    };
+
+    try {
+      const mdRes = await putFile(mdPath, markdown, "text/markdown; charset=utf-8");
+      await putFile(
+        jsonPath,
+        JSON.stringify({
+          sessionId: this.state.sessionId,
+          startedAt: this.state.startedAt,
+          updatedAt: this.state.updatedAt,
+          transcript: this.state.transcript,
+          audience: this.state.audience,
+        }, null, 2),
+        "application/json; charset=utf-8"
+      );
+      this.state.artifactSync = {
+        lastSavedAt: Date.now(),
+        lastVersion: String(mdRes.version || ""),
+        lastFolder: String(mdRes.folder || folder || "self"),
+        lastPath: mdPath,
+        lastError: "",
+        dirtyCount: 0,
+      };
+      this.touch();
+      return { ok: true, ...this.state.artifactSync };
+    } catch (error) {
+      this.state.artifactSync = {
+        ...this.state.artifactSync,
+        lastError: String(error.message || error).slice(0, 220),
+      };
+      this.touch();
+      return { ok: false, error: this.state.artifactSync.lastError };
+    }
+  }
+}

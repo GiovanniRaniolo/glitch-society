@@ -8,7 +8,9 @@
     "build": "tsc -b && vite build",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cora:bundle": "npm run build && node scripts/build-cora-bundle.mjs",
+    "test:fn": "node --test test/sarah-live.test.mjs"
   },
   "dependencies": {
     "@fontsource/chakra-petch": "^5.3.0",

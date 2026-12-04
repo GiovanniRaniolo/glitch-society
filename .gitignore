@@ -25,3 +25,4 @@ dist-ssr
 
 # Appunti locali: mai su git
 private/
+dist-cora

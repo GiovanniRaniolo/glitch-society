@@ -1,4 +1,5 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom'
+import { Suspense, lazy } from 'react'
+import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
 import Index from './pages/Index'
 import Sarah from './pages/Sarah'
 import NotFound from './pages/NotFound'
@@ -9,9 +10,28 @@ import { IntroOnce } from './components/IntroOnce'
 import { NerdMode } from './components/nerd/NerdMode'
 import './index.css'
 
-function App() {
+const SarahLive = lazy(() => import('./pages/SarahLive'))
+
+function AppShell() {
+  const { pathname } = useLocation()
+  const isSarahLive = pathname === '/sarah-live' || pathname.startsWith('/sarah-live/')
+
+  if (isSarahLive) {
+    return (
+      <Suspense
+        fallback={
+          <div className="min-h-screen bg-background flex items-center justify-center font-mono text-xs text-muted-foreground">
+            BOOT // SARAH_LIVE…
+          </div>
+        }
+      >
+        <SarahLive />
+      </Suspense>
+    )
+  }
+
   return (
-    <BrowserRouter>
+    <>
       <ScrollToTop />
       <IntroOnce>
         <Routes>
@@ -23,6 +43,14 @@ function App() {
         </Routes>
       </IntroOnce>
       <NerdMode />
+    </>
+  )
+}
+
+function App() {
+  return (
+    <BrowserRouter>
+      <AppShell />
     </BrowserRouter>
   )
 }

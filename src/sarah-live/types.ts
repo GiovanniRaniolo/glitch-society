@@ -1,0 +1,138 @@
+export type StageStatus = 'idle' | 'listening' | 'thinking' | 'requesting_floor' | 'speaking' | 'muted'
+
+export interface ActiveSpeech {
+  id: string
+  text: string
+  voice: string
+  speed: number
+  language: string
+  mode: string
+  cueId: string | null
+  audienceId: string | null
+  createdAt: number
+}
+
+export interface PendingRequest {
+  id: string
+  teaser: string
+  reason: string
+  speech: string
+  urgency: 'high' | 'medium'
+  triggerSource: 'debate' | 'audience'
+  audienceId: string | null
+  createdAt: number
+}
+
+export interface TranscriptEntry {
+  id: string
+  ts: number
+  speaker: string
+  role: 'room' | 'host' | 'sarah' | 'audience'
+  text: string
+  source: string
+}
+
+export interface CueItem {
+  id: string
+  title: string
+  text: string
+  usedCount: number
+  lastUsedAt: number
+}
+
+export interface AudienceQuestion {
+  id: string
+  externalId?: string
+  visitorId?: string
+  name: string
+  question: string
+  sarahChatReply: string
+  status: 'new' | 'highlighted' | 'answered' | 'dismissed'
+  source: 'cora-embed' | 'manual'
+  createdAt: number
+}
+
+export interface LiveSettings {
+  voice: string
+  speed: number
+  language: 'it' | 'en'
+  sensitivity: 'low' | 'medium' | 'high'
+  autoEvaluate: boolean
+  autoSaveArtifact: boolean
+  artifactFolder: string
+  artifactPath: string
+  soundFx: boolean
+}
+
+export interface ArtifactSyncState {
+  lastSavedAt: number
+  lastVersion: string
+  lastFolder: string
+  lastPath: string
+  lastError: string
+  dirtyCount: number
+}
+
+export interface LiveStageState {
+  status: StageStatus
+  subtitle: string
+  speakerLabel: string
+  activeSpeech: ActiveSpeech | null
+  shadesOn: boolean
+  showTranscript: boolean
+  showAudience: boolean
+  killSwitchAt: number
+}
+
+export interface LiveSessionState {
+  sessionId: string
+  startedAt: number
+  updatedAt: number
+  revision: number
+  stage: LiveStageState
+  pendingRequest: PendingRequest | null
+  transcript: TranscriptEntry[]
+  cues: CueItem[]
+  audience: AudienceQuestion[]
+  settings: LiveSettings
+  artifactSync: ArtifactSyncState
+}
+
+export interface Capabilities {
+  soniox: boolean
+  llm: boolean
+  coraApi: boolean
+  passwordProtected: boolean
+  passwordConfigured?: boolean
+  llmProvider?: string
+  originLock?: string[]
+  embedFeed: {
+    configured: boolean
+    lastPollAt: number
+    lastError: string
+    importedCount: number
+  }
+  memories: {
+    baseCount: number
+    copioniCount: number
+    totalCount: number
+    source: string
+    loadedAt: number
+  }
+}
+
+export interface VoiceOption {
+  id: string
+  name: string
+  gender: string
+  language: string
+  description: string
+}
+
+export interface AudioTelemetry {
+  speaking: boolean
+  mouthLevel: number // 0..4
+  rms: number // 0..1
+  micLevel: number // 0..1
+  bands: number[] // 12 bars 0..1
+}

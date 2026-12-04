@@ -1,0 +1,448 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { createSarahLiveApp } from "../fn/server.js";
+
+function startMockServer(handler) {
+  return new Promise((resolve) => {
+    const srv = createServer(handler);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      resolve({
+        url: `http://127.0.0.1:${addr.port}`,
+        close: () => new Promise((r) => srv.close(() => r())),
+      });
+    });
+  });
+}
+
+async function readBody(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  return Buffer.concat(chunks);
+}
+
+test("sarah-live full backend integration: auth, 67 memories, Soniox STT/TTS, blink flow, cues, $CORA_API and embed bridge", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-test-"));
+  const writtenArtifacts = new Map();
+  const copioniMemories = Array.from({ length: 40 }, (_, i) => `Copione memoria #${i + 1}: Cyberdyne, Cameron e John Henry nella saga Terminator.`);
+
+  // 1. Mock $CORA_API server
+  const coraMock = await startMockServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/file" && req.method === "GET") {
+      if (url.searchParams.get("folder") === "progetti/glitch-society/copioni" && url.searchParams.get("path") === "memorie/memories.json") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify(copioniMemories));
+      }
+      res.writeHead(404);
+      return res.end(JSON.stringify({ error: "not found" }));
+    }
+    if (url.pathname === "/file" && req.method === "PUT") {
+      const body = await readBody(req);
+      const folder = url.searchParams.get("folder") || "progetti/glitch-society/sarah-live";
+      const filePath = url.searchParams.get("path");
+      writtenArtifacts.set(`${folder}/${filePath}`, body.toString("utf8"));
+      res.writeHead(201, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ published: true, folder, path: filePath, version: "c_test1234" }));
+    }
+    res.writeHead(404);
+    res.end("{}");
+  });
+
+  // 2. Mock Soniox API (temp token, async STT, TTS, voices)
+  const sonioxMock = await startMockServer(async (req, res) => {
+    assert.equal(req.headers.authorization, "Bearer test-soniox-key");
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/v1/auth/temporary-api-key" && req.method === "POST") {
+      const body = JSON.parse((await readBody(req)).toString("utf8"));
+      assert.equal(body.usage_type, "transcribe_websocket");
+      res.writeHead(201, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ api_key: "temp_ws_key_123", expires_at: "2026-12-12T19:00:00Z" }));
+    }
+    if (url.pathname === "/v1/files" && req.method === "POST") {
+      await readBody(req);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ id: "file_99" }));
+    }
+    if (url.pathname === "/v1/transcriptions" && req.method === "POST") {
+      await readBody(req);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ id: "tr_99", status: "completed" }));
+    }
+    if (url.pathname === "/v1/transcriptions/tr_99/transcript" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ text: "Oggi deleghiamo anche le email agli agenti AI.", tokens: [{ text: "Oggi", speaker: "1" }] }));
+    }
+    if (req.method === "DELETE") {
+      res.writeHead(200);
+      return res.end("{}");
+    }
+    if (url.pathname === "/tts" && req.method === "POST") {
+      const body = JSON.parse((await readBody(req)).toString("utf8"));
+      assert.equal(body.model, "tts-rt-v2");
+      assert.equal(body.voice, "Giulia");
+      const fakeMp3 = Buffer.concat([Buffer.from("ID3"), Buffer.alloc(512, 0xaa)]);
+      res.writeHead(200, { "Content-Type": "audio/mpeg" });
+      return res.end(fakeMp3);
+    }
+    if (url.pathname === "/v1/voices" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ voices: [{ id: "Giulia", name: "Giulia", gender: "female", description: "Italian female" }] }));
+    }
+    res.writeHead(404);
+    res.end("{}");
+  });
+
+  // 3. Mock LLM (DeepSeek-compatible)
+  const llmMock = await startMockServer(async (req, res) => {
+    assert.equal(req.headers.authorization, "Bearer test-llm-key");
+    const body = JSON.parse((await readBody(req)).toString("utf8"));
+    const isJson = body.response_format?.type === "json_object";
+    const content = isJson
+      ? JSON.stringify({
+          wantsToSpeak: true,
+          urgency: "high",
+          triggerSource: "debate",
+          audienceId: null,
+          teaser: "Delegare le email è esattamente l'inizio.",
+          reason: "Sul palco hanno parlato di delegare email agli agenti AI.",
+          speech: "Sento parlare di email scritte da sole. Nessuno vi costringe, ma quando un agente sbaglia chi ci mette la faccia?",
+        })
+      : "Non mi sono mai fidata davvero di Cameron. Proteggeva John, ma restava una macchina col dito sul grilletto.";
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  });
+
+  // 4. Mock Cora Embed feed
+  const embedMock = await startMockServer(async (req, res) => {
+    assert.equal(req.headers.authorization, "Bearer feed-secret");
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      messages: [
+        { id: "msg_1", role: "visitor", visitor: "vis_a", name: "Marco", content: "Di Cameron ti sei mai fidata davvero?", reply: "Mai fino in fondo." },
+        { id: "msg_2", role: "agent", visitor: "vis_a", content: "Mai fino in fondo." },
+      ],
+    }));
+  });
+
+  const app = createSarahLiveApp({
+    dataDir,
+    password: "stage-password-2026",
+    coraApi: coraMock.url,
+    sonioxApiKey: "test-soniox-key",
+    sonioxApiBase: sonioxMock.url,
+    sonioxTtsUrl: `${sonioxMock.url}/tts`,
+    llmApiKey: "test-llm-key",
+    llmBaseUrl: llmMock.url,
+    embedFeedUrl: `${embedMock.url}/feed`,
+    embedFeedToken: "feed-secret",
+    enablePoller: false,
+  });
+
+  const baseUrl = await new Promise((resolve) => {
+    app.server.listen(0, "127.0.0.1", () => {
+      resolve(`http://127.0.0.1:${app.server.address().port}`);
+    });
+  });
+
+  t.after(async () => {
+    await app.close();
+    await coraMock.close();
+    await sonioxMock.close();
+    await llmMock.close();
+    await embedMock.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  // Health works without auth and reports all 67 memories loaded from $CORA_API
+  const health = await (await fetch(`${baseUrl}/api/sarah-live/health`)).json();
+  assert.equal(health.ok, true);
+  assert.equal(health.capabilities.memories.totalCount, 67);
+  assert.equal(health.capabilities.memories.baseCount, 27);
+  assert.equal(health.capabilities.memories.copioniCount, 40);
+  assert.equal(health.capabilities.soniox, true);
+  assert.equal(health.capabilities.llm, true);
+
+  // Unauthenticated access to state is refused 401
+  const unauthRes = await fetch(`${baseUrl}/api/sarah-live/state`);
+  assert.equal(unauthRes.status, 401);
+
+  // Wrong password rejected 401
+  const badLogin = await fetch(`${baseUrl}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "wrong" }),
+  });
+  assert.equal(badLogin.status, 401);
+
+  // Valid login issues HttpOnly session cookie
+  const goodLogin = await fetch(`${baseUrl}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "stage-password-2026" }),
+  });
+  assert.equal(goodLogin.status, 200);
+  const cookie = goodLogin.headers.get("set-cookie").split(";")[0];
+  assert.match(cookie, /^sarah_live_session=/);
+  const authHeaders = { Cookie: cookie, "Content-Type": "application/json" };
+
+  // Temporary Soniox WebSocket STT key
+  const sttToken = await (await fetch(`${baseUrl}/api/sarah-live/stt/token`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(sttToken.apiKey, "temp_ws_key_123");
+  assert.equal(sttToken.model, "stt-rt-v6");
+
+  // Chunked STT fallback transcribes and appends to transcript
+  const chunkRes = await (await fetch(`${baseUrl}/api/sarah-live/stt/transcribe?filename=room.webm`, {
+    method: "POST",
+    headers: { Cookie: cookie, "Content-Type": "audio/webm" },
+    body: Buffer.from("fake-webm-audio"),
+  })).json();
+  assert.match(chunkRes.text, /deleghiamo anche le email/i);
+  assert.ok(chunkRes.entry.id);
+
+  // Debate evaluation triggers BLINK pendingRequest
+  const evalRes = await (await fetch(`${baseUrl}/api/sarah-live/debate/evaluate`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({}),
+  })).json();
+  assert.equal(evalRes.wantsToSpeak, true);
+  assert.equal(evalRes.pendingRequest.urgency, "high");
+  assert.match(evalRes.pendingRequest.teaser, /Delegare le email/);
+
+  // Verify stage entered requesting_floor
+  let st = await (await fetch(`${baseUrl}/api/sarah-live/state`, { headers: { Cookie: cookie } })).json();
+  assert.equal(st.state.stage.status, "requesting_floor");
+
+  // Grant floor -> emits activeSpeech + appends Sarah line to transcript + clears pendingRequest
+  const grantRes = await (await fetch(`${baseUrl}/api/sarah-live/request/grant`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({}),
+  })).json();
+  assert.ok(grantRes.activeSpeech.id);
+  assert.match(grantRes.activeSpeech.text, /chi ci mette la faccia/);
+
+  // Synthesize speech via Soniox TTS
+  const ttsRes = await fetch(`${baseUrl}/api/sarah-live/tts/speak`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ text: grantRes.activeSpeech.text }),
+  });
+  assert.equal(ttsRes.status, 200);
+  assert.equal(ttsRes.headers.get("content-type"), "audio/mpeg");
+  const audioBytes = Buffer.from(await ttsRes.arrayBuffer());
+  assert.ok(audioBytes.length > 200);
+
+  // Kill switch immediately cuts signal
+  const killRes = await (await fetch(`${baseUrl}/api/sarah-live/kill`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(killRes.stage.status, "muted");
+  assert.equal(killRes.stage.activeSpeech, null);
+
+  // Cue deck CRUD & verbatim speak
+  const cueCreated = await (await fetch(`${baseUrl}/api/sarah-live/cues`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ title: "Test Cue", text: "Nessun destino oltre quello che costruiamo noi." }),
+  })).json();
+  assert.ok(cueCreated.cue.id);
+  const cueSpeak = await (await fetch(`${baseUrl}/api/sarah-live/cues/${cueCreated.cue.id}/speak`, {
+    method: "POST",
+    headers: { Cookie: cookie },
+  })).json();
+  assert.equal(cueSpeak.activeSpeech.text, "Nessun destino oltre quello che costruiamo noi.");
+  assert.equal(cueSpeak.activeSpeech.mode, "cue");
+
+  // Audience Embed feed sync imports visitor question and ignores agent turn
+  const syncRes = await (await fetch(`${baseUrl}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(syncRes.ok, true);
+  assert.equal(syncRes.imported, 1);
+  const audId = syncRes.audience[0].id;
+  assert.equal(syncRes.audience[0].name, "Marco");
+
+  // Have Sarah answer audience question live
+  const ansRes = await (await fetch(`${baseUrl}/api/sarah-live/audience/${audId}/answer`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ mode: "speak" }),
+  })).json();
+  assert.match(ansRes.activeSpeech.text, /Cameron/);
+
+  // Save transcript to Cora Artifact via $CORA_API
+  const saveRes = await (await fetch(`${baseUrl}/api/sarah-live/artifact/save`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(saveRes.ok, true);
+  assert.equal(saveRes.lastVersion, "c_test1234");
+  const mdKey = [...writtenArtifacts.keys()].find((k) => k.endsWith(".md"));
+  assert.ok(mdKey, "Markdown artifact written");
+  const mdBody = writtenArtifacts.get(mdKey);
+  assert.match(mdBody, /GL!TCH Society/);
+  assert.match(mdBody, /SARAH CONNOR/);
+  assert.match(mdBody, /Marco/);
+
+  // Logout clears auth
+  const logoutRes = await fetch(`${baseUrl}/api/sarah-live/auth/logout`, { method: "POST", headers: { Cookie: cookie } });
+  assert.equal(logoutRes.status, 200);
+});
+
+test("sarah-live persistence across restart, 503 when keys missing, and password brute-force throttle", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-persist-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+
+  const app1 = createSarahLiveApp({ dataDir, password: "secret", enablePoller: false });
+  const url1 = await new Promise((r) => app1.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app1.server.address().port}`)));
+
+  // Missing Soniox & LLM keys return explicit 503, never crash
+  const tts503 = await fetch(`${url1}/api/sarah-live/tts/speak`, {
+    method: "POST",
+    headers: { "X-Sarah-Password": "secret", "Content-Type": "application/json" },
+    body: JSON.stringify({ text: "Ciao" }),
+  });
+  assert.equal(tts503.status, 503);
+
+  const eval503 = await fetch(`${url1}/api/sarah-live/debate/evaluate`, {
+    method: "POST",
+    headers: { "X-Sarah-Password": "secret", "Content-Type": "application/json" },
+    body: JSON.stringify({ force: true }),
+  });
+  assert.equal(eval503.status, 503);
+
+  // Append transcript + cue, close server, reopen on same dataDir
+  const tr = await fetch(`${url1}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: { "X-Sarah-Password": "secret", "Content-Type": "application/json" },
+    body: JSON.stringify({ speaker: "Sebastiano", text: "Test persistenza al riavvio." }),
+  });
+  assert.equal(tr.status, 201);
+
+  // Trigger brute-force lockout (10 bad logins -> 11th returns 429)
+  for (let i = 0; i < 10; i++) {
+    const fail = await fetch(`${url1}/api/sarah-live/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: "nope" }),
+    });
+    assert.equal(fail.status, 401);
+  }
+  const throttled = await fetch(`${url1}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "secret" }),
+  });
+  assert.equal(throttled.status, 429);
+  await app1.close();
+
+  // Reopen and verify transcript survived
+  const app2 = createSarahLiveApp({ dataDir, password: "secret", enablePoller: false });
+  const url2 = await new Promise((r) => app2.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app2.server.address().port}`)));
+  t.after(() => app2.close());
+
+  const st = await (await fetch(`${url2}/api/sarah-live/state`, { headers: { "X-Sarah-Password": "secret" } })).json();
+  assert.equal(st.state.transcript.length, 1);
+  assert.equal(st.state.transcript[0].text, "Test persistenza al riavvio.");
+});
+
+test("sarah-live strict origin lock restricts backend to glitchsociety.dev", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-origin-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+
+  const app = createSarahLiveApp({
+    dataDir,
+    password: "stage-password",
+    allowedOrigins: "https://glitchsociety.dev,https://www.glitchsociety.dev",
+    enablePoller: false,
+  });
+  const url = await new Promise((r) => app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`)));
+  t.after(() => app.close());
+
+  // 1. Disallowed cross-origin -> 403 and no CORS header
+  const evil = await fetch(`${url}/api/sarah-live/auth/status`, {
+    headers: { Origin: "https://evil.example" },
+  });
+  assert.equal(evil.status, 403);
+  assert.equal(evil.headers.get("access-control-allow-origin"), null);
+
+  // 2. Direct call without Origin/Referer from non-whitelisted host -> 403
+  const direct = await fetch(`${url}/api/sarah-live/auth/status`);
+  assert.equal(direct.status, 403);
+
+  // 3. Preflight OPTIONS from glitchsociety.dev -> 204 + exact CORS origin
+  const pre = await fetch(`${url}/api/sarah-live/auth/login`, {
+    method: "OPTIONS",
+    headers: { Origin: "https://glitchsociety.dev", "X-Forwarded-Proto": "https" },
+  });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get("access-control-allow-origin"), "https://glitchsociety.dev");
+  assert.equal(pre.headers.get("access-control-allow-credentials"), "true");
+
+  // 4. Login from glitchsociety.dev over forwarded HTTPS issues SameSite=None; Secure cookie
+  const login = await fetch(`${url}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: {
+      Origin: "https://glitchsociety.dev",
+      "X-Forwarded-Proto": "https",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ password: "stage-password" }),
+  });
+  assert.equal(login.status, 200);
+  assert.equal(login.headers.get("access-control-allow-origin"), "https://glitchsociety.dev");
+  const setCookie = login.headers.get("set-cookie") || "";
+  assert.match(setCookie, /SameSite=None/);
+  assert.match(setCookie, /Secure/);
+  assert.match(setCookie, /HttpOnly/);
+
+  // 5. Authenticated state call with glitchsociety.dev Origin succeeds and exposes originLock
+  const cookie = setCookie.split(";")[0];
+  const stRes = await fetch(`${url}/api/sarah-live/state`, {
+    headers: { Origin: "https://glitchsociety.dev", Cookie: cookie },
+  });
+  assert.equal(stRes.status, 200);
+  const st = await stRes.json();
+  assert.deepEqual(st.capabilities.originLock, ["https://glitchsociety.dev", "https://www.glitchsociety.dev"]);
+});
+
+
+test("sarah-live fails closed when SARAH_LIVE_PASSWORD is unset and auto-detects MartLLM + CORA_SONIOX_API_KEY", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-failclosed-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+
+  const app = createSarahLiveApp({
+    dataDir,
+    env: {
+      MARTLLM_BUZZ_KEY: "test-martllm-key",
+      CORA_SONIOX_API_KEY: "test-soniox-key",
+    },
+    enablePoller: false,
+  });
+  const url = await new Promise((r) => app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`)));
+  t.after(() => app.close());
+
+  const statusRes = await fetch(`${url}/api/sarah-live/auth/status`);
+  assert.equal(statusRes.status, 200);
+  const status = await statusRes.json();
+  assert.deepEqual(status, { protected: true, configured: false, authenticated: false });
+
+  const stateRes = await fetch(`${url}/api/sarah-live/state`);
+  assert.equal(stateRes.status, 401);
+
+  const loginRes = await fetch(`${url}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "anything" }),
+  });
+  assert.equal(loginRes.status, 503);
+
+  const health = await (await fetch(`${url}/api/sarah-live/health`)).json();
+  assert.equal(health.ok, true);
+  assert.equal(health.capabilities.passwordProtected, true);
+  assert.equal(health.capabilities.passwordConfigured, false);
+  assert.equal(health.capabilities.soniox, true);
+  assert.equal(health.capabilities.llm, true);
+  assert.equal(health.capabilities.llmProvider, "martllm");
+  assert.equal(app.brain.baseUrl, "https://api.martllm.com/v1");
+  assert.equal(app.brain.model, "deepseek/deepseek-v4.1-flash");
+});
