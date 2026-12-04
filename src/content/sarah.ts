@@ -30,6 +30,11 @@ export const sarahContent = {
     iframeTitle: 'Chat pubblica con Sarah Connor (agente Cora)',
   },
 
+  mobileChat: {
+    openLabel: 'Parla con Sarah',
+    closeLabel: 'Chiudi la chat con Sarah',
+  },
+
   embedUrl: 'https://notseb.usecora.space/embed/e2jyuVd9GHKM4fxwi6fBXQ5F',
 
   eventCard: {
