@@ -60,6 +60,7 @@ export interface LiveSettings {
   sensitivity: 'low' | 'medium' | 'high'
   autoEvaluate: boolean
   autoSaveArtifact: boolean
+  embedAutoSync: boolean
   artifactFolder: string
   artifactPath: string
   soundFx: boolean
@@ -117,6 +118,9 @@ export interface Capabilities {
   originLock?: string[]
   embedFeed: {
     configured: boolean
+    ready?: boolean
+    source?: 'external' | 'cora-api' | 'none'
+    autoSync?: boolean
     lastPollAt: number
     lastError: string
     importedCount: number

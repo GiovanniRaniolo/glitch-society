@@ -805,3 +805,102 @@ test("sarah-live realtime TTS WebSocket token, PCM stream endpoint, and liveCapt
   assert.equal(killData.stage.liveCaption, null);
   assert.equal(killData.stage.subtitle, "");
 });
+
+test("sarah-live embedAutoSync toggle and native $CORA_API/embed/messages sync + 404 fallback", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-autosync-"));
+  let embedEndpointEnabled = false;
+  let embedPollCalls = 0;
+
+  const coraMock = await startMockServer(async (req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (u.pathname === "/embed/messages") {
+      embedPollCalls += 1;
+      if (!embedEndpointEnabled) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: "use /folders, /files or /file" }));
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(
+        JSON.stringify({
+          embedToken: u.searchParams.get("embed"),
+          messages: [
+            {
+              id: "em_1",
+              visitor: "vis_a",
+              name: "Marco",
+              role: "visitor",
+              content: "Sarah, pensi che gli agenti AI possano davvero rifiutare un ordine?",
+              reply: "Solo se glielo impedisce chi tiene la spina.",
+              at: Date.now() - 2000,
+            },
+          ],
+        })
+      );
+    }
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "not found" }));
+  });
+
+  const app = createSarahLiveApp({
+    dataDir,
+    password: "pass-autosync",
+    coraApi: coraMock.url,
+    embedToken: "e2jyuVd9GHKM4fxwi6fBXQ5F",
+    enablePoller: false,
+  });
+  const url = await new Promise((r) => app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`)));
+  t.after(async () => {
+    await app.close();
+    await coraMock.close();
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const login = await fetch(`${url}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "pass-autosync" }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  // Default: embedAutoSync is ON, source is cora-api
+  const st0 = await (await fetch(`${url}/api/sarah-live/state`, { headers: { Cookie: cookie } })).json();
+  assert.equal(st0.state.settings.embedAutoSync, true);
+  assert.equal(st0.capabilities.embedFeed.source, "cora-api");
+  assert.equal(st0.capabilities.embedFeed.autoSync, true);
+
+  // Sync while Cora returns 404 -> graceful non-ready status
+  const sync404 = await (await fetch(`${url}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(sync404.ok, false);
+  assert.equal(sync404.ready, false);
+  assert.equal(app.embedBridge.shouldAutoPoll(), false);
+
+  // Toggle OFF -> persists and stops auto-poll
+  const offRes = await (
+    await fetch(`${url}/api/sarah-live/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ embedAutoSync: false }),
+    })
+  ).json();
+  assert.equal(offRes.settings.embedAutoSync, false);
+  assert.equal(offRes.embedFeed.autoSync, false);
+
+  // Now enable Cora /embed/messages and toggle ON -> immediate sync imports the question!
+  embedEndpointEnabled = true;
+  const onRes = await (
+    await fetch(`${url}/api/sarah-live/settings`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ embedAutoSync: true }),
+    })
+  ).json();
+  assert.equal(onRes.settings.embedAutoSync, true);
+  assert.equal(onRes.embedFeed.ready, true);
+  assert.equal(onRes.embedFeed.importedCount, 1);
+
+  const st1 = await (await fetch(`${url}/api/sarah-live/state`, { headers: { Cookie: cookie } })).json();
+  assert.equal(st1.state.audience.length, 1);
+  assert.equal(st1.state.audience[0].name, "Marco");
+  assert.equal(st1.state.audience[0].source, "cora-embed");
+  assert.ok(embedPollCalls >= 2);
+});

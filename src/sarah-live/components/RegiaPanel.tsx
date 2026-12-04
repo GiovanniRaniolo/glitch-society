@@ -50,6 +50,7 @@ interface RegiaPanelProps {
   onAnswerAudience: (id: string, mode: 'speak' | 'blink') => void
   onSaveArtifact: () => void
   onSyncAudience: () => void
+  onToggleEmbedAutoSync: () => void
   onRefreshState: () => void
 }
 
@@ -78,6 +79,7 @@ export function RegiaPanel({
   onAnswerAudience,
   onSaveArtifact,
   onSyncAudience,
+  onToggleEmbedAutoSync,
   onRefreshState,
 }: RegiaPanelProps) {
   const [draftSpeech, setDraftSpeech] = useState('')
@@ -670,21 +672,50 @@ export function RegiaPanel({
           {/* Audience Embed Bridge */}
           <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
             <div className="shrink-0 px-3.5 py-2.5 bg-secondary border-b border-border flex items-center justify-between gap-2 font-mono text-xs">
-              <span className="text-neon-pink font-semibold">CHAT PUBBLICO · /sarah</span>
-              <button
-                type="button"
-                onClick={onSyncAudience}
-                title={
-                  capabilities.embedFeed.configured
-                    ? 'Sincronizza nuove domande dalla chat Embed /sarah'
-                    : 'Feed automatico Embed non ancora esposto da Cora: inserisci le domande qui a mano'
-                }
-                className="inline-flex items-center gap-1 border border-border bg-black px-2 py-0.5 text-muted-foreground hover:text-foreground hover:border-neon-pink"
-              >
-                <RefreshCw className="w-3 h-3" />
-                {capabilities.embedFeed.configured ? 'SYNC FEED' : 'MANUALE'}
-              </button>
+              <span className="text-neon-pink font-semibold truncate">CHAT PUBBLICO · /sarah</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  data-testid="toggle-embed-autosync"
+                  aria-pressed={state.settings.embedAutoSync}
+                  onClick={onToggleEmbedAutoSync}
+                  title={
+                    state.settings.embedAutoSync
+                      ? 'Disattiva la sincronizzazione automatica della chat Embed /sarah'
+                      : 'Attiva la sincronizzazione automatica della chat Embed /sarah'
+                  }
+                  className={`inline-flex items-center gap-1.5 border px-2 py-0.5 transition-colors ${
+                    state.settings.embedAutoSync
+                      ? 'border-neon-green bg-neon-green/15 text-neon-green font-semibold hover:bg-neon-green/25'
+                      : 'border-border bg-black text-muted-foreground hover:text-foreground hover:border-neon-pink'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`w-1.5 h-1.5 ${state.settings.embedAutoSync ? 'bg-neon-green' : 'bg-muted-foreground/60'}`}
+                  />
+                  <span>{state.settings.embedAutoSync ? 'AUTO-SYNC: ON' : 'AUTO-SYNC: OFF'}</span>
+                </button>
+                <button
+                  type="button"
+                  data-testid="sync-embed-now"
+                  onClick={onSyncAudience}
+                  title="Sincronizza adesso le domande da /sarah"
+                  aria-label="Sincronizza adesso"
+                  className="inline-flex items-center justify-center border border-border bg-black p-1 text-muted-foreground hover:text-foreground hover:border-neon-pink"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                </button>
+              </div>
             </div>
+            {state.settings.embedAutoSync && !capabilities.embedFeed.ready && (
+              <div
+                data-testid="embed-autosync-status"
+                className="shrink-0 px-3.5 py-1.5 bg-black/80 border-b border-dashed border-border font-mono text-[11px] text-muted-foreground"
+              >
+                Auto-sync attivo · feed Embed /sarah in attesa di endpoint Cora (puoi comunque aggiungere domande sotto).
+              </div>
+            )}
 
             <div className="p-3.5 space-y-3 flex-1 min-h-0 overflow-y-auto">
               <form onSubmit={submitAudienceQuestion} className="space-y-2 border-b border-border pb-3">

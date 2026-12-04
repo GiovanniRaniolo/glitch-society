@@ -111,10 +111,12 @@ export default function App() {
       const res = await api.getState()
       setState(res.state)
       setCapabilities(res.capabilities)
+      return res
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setAuthenticated(false)
       }
+      return null
     }
   }, [])
 
@@ -601,13 +603,40 @@ export default function App() {
     setBusyAction('Sincronizzazione domande /sarah...')
     try {
       const res = await api.syncAudienceFeed()
-      setNotice(res.ok ? `Importate ${res.imported} nuove domande da /sarah.` : 'Feed automatico Embed /sarah non ancora esposto da Cora: puoi incollare/aggiungere le domande qui a mano.')
+      setNotice(
+        res.ok
+          ? res.imported > 0
+            ? `Importate ${res.imported} nuove domande da /sarah.`
+            : 'Feed /sarah aggiornato: nessuna nuova domanda.'
+          : res.error || 'Feed Embed /sarah non ancora esposto da Cora.'
+      )
       await fetchState()
       notifyPeers()
     } finally {
       setBusyAction('')
     }
   }, [fetchState, notifyPeers])
+
+  const handleToggleEmbedAutoSync = useCallback(async () => {
+    const next = !(state?.settings.embedAutoSync ?? true)
+    setBusyAction(next ? 'Attivazione auto-sync /sarah...' : 'Disattivazione auto-sync /sarah...')
+    try {
+      await api.updateSettings({ embedAutoSync: next })
+      const latest = await fetchState()
+      notifyPeers()
+      if (!next) {
+        setNotice('Auto-sync /sarah disattivato.')
+      } else if (latest?.capabilities.embedFeed.ready) {
+        setNotice('Auto-sync /sarah attivo.')
+      } else {
+        setNotice(
+          'Auto-sync /sarah attivato (in attesa che Cora esponga /embed/messages per questa Funzione).'
+        )
+      }
+    } finally {
+      setBusyAction('')
+    }
+  }, [state?.settings.embedAutoSync, fetchState, notifyPeers])
 
   // Stage hotkeys (ignored when typing in inputs/textareas)
   useEffect(() => {
@@ -721,6 +750,7 @@ export default function App() {
         onAnswerAudience={handleAnswerAudience}
         onSaveArtifact={handleSaveArtifact}
         onSyncAudience={handleSyncAudience}
+        onToggleEmbedAutoSync={handleToggleEmbedAutoSync}
         onRefreshState={fetchState}
       />
     )
@@ -774,6 +804,7 @@ export default function App() {
             onAnswerAudience={handleAnswerAudience}
             onSaveArtifact={handleSaveArtifact}
             onSyncAudience={handleSyncAudience}
+            onToggleEmbedAutoSync={handleToggleEmbedAutoSync}
             onRefreshState={fetchState}
           />
         </div>

@@ -48,6 +48,7 @@ function defaultState() {
       sensitivity: "medium",
       autoEvaluate: true,
       autoSaveArtifact: true,
+      embedAutoSync: true,
       artifactFolder: "",
       artifactPath: defaultArtifactFilename(),
       soundFx: true,
@@ -323,6 +324,7 @@ export class LiveStorage {
     if (typeof patch.sensitivity === "string" && ["low", "medium", "high"].includes(patch.sensitivity)) this.state.settings.sensitivity = patch.sensitivity;
     if (typeof patch.autoEvaluate === "boolean") this.state.settings.autoEvaluate = patch.autoEvaluate;
     if (typeof patch.autoSaveArtifact === "boolean") this.state.settings.autoSaveArtifact = patch.autoSaveArtifact;
+    if (typeof patch.embedAutoSync === "boolean") this.state.settings.embedAutoSync = patch.embedAutoSync;
     if (typeof patch.soundFx === "boolean") this.state.settings.soundFx = patch.soundFx;
     if (typeof patch.artifactFolder === "string") this.state.settings.artifactFolder = patch.artifactFolder.trim().replace(/^\/+|\/+$/g, "").slice(0, 120);
     if (typeof patch.artifactPath === "string" && patch.artifactPath.trim()) {

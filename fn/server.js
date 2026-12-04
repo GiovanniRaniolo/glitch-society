@@ -228,6 +228,8 @@ export function createSarahLiveApp(options = {}) {
   const embedBridge = new EmbedBridge({
     feedUrl: options.embedFeedUrl ?? env.CORA_EMBED_FEED_URL ?? "",
     feedToken: options.embedFeedToken ?? env.CORA_EMBED_FEED_TOKEN ?? "",
+    coraApi,
+    embedToken: options.embedToken ?? env.SARAH_LIVE_EMBED_TOKEN ?? "e2jyuVd9GHKM4fxwi6fBXQ5F",
     storage,
     fetchImpl,
   });
@@ -236,8 +238,13 @@ export function createSarahLiveApp(options = {}) {
 
   let pollTimer = null;
   if (embedBridge.configured && options.enablePoller !== false) {
-    pollTimer = setInterval(() => {
+    if (storage.state.settings.embedAutoSync) {
       embedBridge.sync().catch(() => {});
+    }
+    pollTimer = setInterval(() => {
+      if (embedBridge.shouldAutoPoll()) {
+        embedBridge.sync().catch(() => {});
+      }
     }, 8000);
     pollTimer.unref?.();
   }
@@ -343,8 +350,16 @@ export function createSarahLiveApp(options = {}) {
 
     if (path === "/api/sarah-live/settings" && method === "PATCH") {
       const body = await readJson(req, 16384);
+      const prevAutoSync = Boolean(storage.state.settings.embedAutoSync);
       const settings = storage.updateSettings(body);
-      return sendJson(res, 200, { settings, revision: storage.state.revision });
+      if (body.embedAutoSync === true && !prevAutoSync && embedBridge.configured) {
+        await embedBridge.sync({ force: true }).catch(() => {});
+      }
+      return sendJson(res, 200, {
+        settings,
+        embedFeed: embedBridge.status(),
+        revision: storage.state.revision,
+      });
     }
 
     if (path === "/api/sarah-live/stage" && method === "PATCH") {
@@ -661,7 +676,7 @@ export function createSarahLiveApp(options = {}) {
     }
 
     if (path === "/api/sarah-live/audience/sync" && method === "POST") {
-      const result = await embedBridge.sync();
+      const result = await embedBridge.sync({ force: true });
       return sendJson(res, result.ok ? 200 : 202, { ...result, audience: storage.state.audience, revision: storage.state.revision });
     }
 
