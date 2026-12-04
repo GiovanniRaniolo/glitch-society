@@ -34,6 +34,7 @@ export interface TranscriptEntry {
 
 export interface CueItem {
   id: string
+  act?: string
   title: string
   text: string
   usedCount: number
@@ -116,6 +117,12 @@ export interface Capabilities {
     baseCount: number
     copioniCount: number
     totalCount: number
+    corpusFilesCount?: number
+    corpusChunksCount?: number
+    corpusBytes?: number
+    corpusSource?: string
+    talkActsCount?: number
+    ethicsCardsCount?: number
     source: string
     loadedAt: number
   }

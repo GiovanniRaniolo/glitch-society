@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { SarahMemoryBank } from "../fn/sarah-memories.js";
 import { createSarahLiveApp } from "../fn/server.js";
 
 function startMockServer(handler) {
@@ -532,4 +533,165 @@ test("sarah-live sends reasoning_effort=none on MartLLM and deduplicates auto de
   })).json();
   assert.equal(second.skipped, true);
   assert.equal(seenBodies.length, 1);
+});
+
+
+test("sarah-live loads full script corpus via $CORA_API, injects script excerpts + 12/12 talk + Il nodo etico into LLM prompt, and migrates legacy cues", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-corpus-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+
+  // Seed legacy 4-cue state.json to verify safe automatic migration to 12/12 talk cues
+  writeFileSync(
+    join(dataDir, "state.json"),
+    JSON.stringify({
+      sessionId: "live_legacy",
+      revision: 3,
+      cues: [
+        { id: "cue-intro", title: "Old 1", text: "old", usedCount: 0, lastUsedAt: 0 },
+        { id: "cue-noioso", title: "Old 2", text: "old", usedCount: 0, lastUsedAt: 0 },
+        { id: "cue-pubblico", title: "Old 3", text: "old", usedCount: 0, lastUsedAt: 0 },
+        { id: "cue-chiusura", title: "Old 4", text: "old", usedCount: 0, lastUsedAt: 0 },
+      ],
+    }),
+    "utf8"
+  );
+
+  const mockCorpus = {
+    "corpus/02_t2-judgment-day_1991_script-scifiscripts_sarah-dialogue.txt":
+      "There's 215 bones in the human body, motherfucker. That's one. Now don't move!\n---\nI know now why you cry.",
+    "corpus/05_salvation_2009_transcript-springfield.txt":
+      "This is tape number 28.\nIt's Sarah Connor to my son, John.\nThey will use the best part of you against yourself.",
+    "corpus/07_dark-fate_2019_transcript-springfield.txt":
+      "So, you're Carl.\nThat's what everyone calls me, yes.\nI'm never gonna fucking call you Carl.",
+  };
+
+  const coraMock = await startMockServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/files" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(
+        JSON.stringify({
+          folder: "progetti/glitch-society/copioni",
+          files: [
+            { path: "memorie/memories.json", size: 200 },
+            ...Object.keys(mockCorpus).map((p) => ({ path: p, size: mockCorpus[p].length })),
+          ],
+        })
+      );
+    }
+    if (url.pathname === "/file" && req.method === "GET") {
+      const p = url.searchParams.get("path");
+      if (p === "memorie/memories.json") {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify(["Pescadero, Silberman, 215 ossa nel corpo umano."]));
+      }
+      if (p && mockCorpus[p]) {
+        res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+        return res.end(mockCorpus[p]);
+      }
+    }
+    res.writeHead(404);
+    res.end("{}");
+  });
+  t.after(() => coraMock.close());
+
+  const capturedSystems = [];
+  const llmMock = await startMockServer(async (req, res) => {
+    const body = JSON.parse((await readBody(req)).toString("utf8"));
+    capturedSystems.push(body.messages[0].content);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ choices: [{ message: { content: "Duecentoquindici ossa, dottor Silberman. E Floridi ha ragione sull'etica prima dello schianto." } }] }));
+  });
+  t.after(() => llmMock.close());
+
+  const app = createSarahLiveApp({
+    dataDir,
+    coraApi: coraMock.url,
+    llmApiKey: "test-key",
+    llmBaseUrl: llmMock.url,
+    llmModel: "deepseek-flash",
+    env: { SARAH_LIVE_PASSWORD: "pass-corpus" },
+    enablePoller: false,
+  });
+  const url = await new Promise((r) => app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`)));
+  t.after(() => app.close());
+
+  const health = await (await fetch(`${url}/api/sarah-live/health`)).json();
+  assert.equal(health.capabilities.memories.corpusFilesCount, 3);
+  assert.ok(health.capabilities.memories.corpusChunksCount >= 3);
+  assert.equal(health.capabilities.memories.talkActsCount, 8);
+  assert.equal(health.capabilities.memories.ethicsCardsCount, 5);
+  assert.equal(health.capabilities.memories.corpusSource, "cora-api:progetti/glitch-society/copioni/corpus");
+
+  const login = await fetch(`${url}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "pass-corpus" }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  // Legacy 4-cue state migrated automatically to 9 cues of 12/12 talk
+  const stateData = await (await fetch(`${url}/api/sarah-live/state`, { headers: { Cookie: cookie } })).json();
+  assert.equal(stateData.state.cues.length, 9);
+  assert.equal(stateData.state.cues[0].id, "cue-atto-01");
+  assert.equal(stateData.state.cues[5].act, "ATTO 06");
+  assert.match(stateData.state.cues[5].text, /Floridi/i);
+  assert.match(stateData.state.cues[5].text, /Durante/i);
+
+  // /talk endpoint exposes all 8 acts and Il nodo etico
+  const talkData = await (await fetch(`${url}/api/sarah-live/talk`, { headers: { Cookie: cookie } })).json();
+  assert.equal(talkData.acts.length, 8);
+  assert.equal(talkData.book.author, "Luciano Floridi");
+  assert.equal(talkData.book.cards.length, 5);
+
+  // /corpus/search retrieves relevant script excerpt and talk/book details
+  const searchData = await (
+    await fetch(`${url}/api/sarah-live/corpus/search?q=${encodeURIComponent("Silberman 215 ossa e Il nodo etico di Floridi e Durante")}`, {
+      headers: { Cookie: cookie },
+    })
+  ).json();
+  assert.ok(searchData.scriptExcerpts.some((e) => /215 bones/i.test(e.excerpt)));
+  assert.ok(searchData.talkDetails.some((d) => /Floridi|Durante|ATTO 06/i.test(d.label + " " + d.text)));
+
+  // /sarah/reply injects script excerpts + 12/12 talk + Il nodo etico into LLM system prompt
+  const replyRes = await fetch(`${url}/api/sarah-live/sarah/reply`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ prompt: "Sarah, parla delle 215 ossa di Silberman e del libro Il nodo etico di Floridi e Durante" }),
+  });
+  assert.equal(replyRes.status, 200);
+  assert.equal(capturedSystems.length, 1);
+  assert.match(capturedSystems[0], /ATTO 01/);
+  assert.match(capturedSystems[0], /ATTO 08/);
+  assert.match(capturedSystems[0], /Luciano Floridi/);
+  assert.match(capturedSystems[0], /Massimo Durante/);
+  assert.match(capturedSystems[0], /215 bones in the human body/);
+
+  // Deleting a cue and calling /cues/reset restores all 9 talk cues
+  await fetch(`${url}/api/sarah-live/cues/cue-atto-01`, { method: "DELETE", headers: { Cookie: cookie } });
+  const resetRes = await (await fetch(`${url}/api/sarah-live/cues/reset`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(resetRes.cues.length, 9);
+  assert.equal(resetRes.cues[0].id, "cue-atto-01");
+});
+
+test("sarah-live indexes all 40 local copioni files when available", async () => {
+  const corpusDir = "/home/agent/work/artifacts/progetti/glitch-society/copioni/corpus";
+  if (!existsSync(corpusDir)) return;
+
+  const bank = new SarahMemoryBank({ localCorpusDir: corpusDir });
+  const summary = await bank.refresh();
+  assert.equal(summary.corpusFilesCount, 40);
+  assert.ok(summary.corpusChunksCount > 1500);
+
+  const silberman = bank.searchCorpus("dottor Silberman 215 ossa");
+  assert.ok(silberman.length > 0 && /215 bones/i.test(silberman[0].excerpt));
+
+  const darkFate = bank.searchCorpus("Dark Fate non ti chiamerò mai Carl");
+  assert.ok(darkFate.length > 0 && /call you Carl/i.test(darkFate[0].excerpt));
+
+  const salvation = bank.searchCorpus("nastro 28 Salvation");
+  assert.ok(salvation.some((h) => /tape number 28/i.test(h.excerpt)));
+
+  const turk = bank.searchCorpus("TSCC The Turk scacchi Kasparov");
+  assert.ok(turk.length > 0 && /TSCC S1E03/i.test(turk[0].label));
 });

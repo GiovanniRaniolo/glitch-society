@@ -6,6 +6,7 @@ import { createAuth } from "./auth.js";
 import { SarahBrain, BrainError } from "./brain.js";
 import { EmbedBridge } from "./embed-bridge.js";
 import { SarahMemoryBank } from "./sarah-memories.js";
+import { IL_NODO_ETICO, TALK_ACTS, TALK_OVERVIEW } from "./talk-context.js";
 import { SonioxClient, SonioxError } from "./soniox.js";
 import { formatTranscriptMarkdown, LiveStorage } from "./storage.js";
 
@@ -163,6 +164,7 @@ export function createSarahLiveApp(options = {}) {
   const memoryBank = new SarahMemoryBank({
     coraApi,
     localCopioniPath: options.localCopioniPath ?? env.SARAH_COPIONI_PATH ?? "",
+    localCorpusDir: options.localCorpusDir ?? env.SARAH_CORPUS_DIR ?? "",
     fetchImpl,
   });
 
@@ -545,6 +547,28 @@ export function createSarahLiveApp(options = {}) {
         "Cache-Control": "no-store",
       });
       return res.end(result.bytes);
+    }
+
+    if (path === "/api/sarah-live/talk" && method === "GET") {
+      return sendJson(res, 200, { overview: TALK_OVERVIEW, acts: TALK_ACTS, book: IL_NODO_ETICO });
+    }
+
+    if (path === "/api/sarah-live/corpus/search" && method === "GET") {
+      const q = String(url.searchParams.get("q") || "").trim();
+      const limit = Math.min(8, Math.max(1, Number(url.searchParams.get("limit") || 4) || 4));
+      const ctx = memoryBank.selectContext(q, { memoryLimit: 8, corpusLimit: limit, talkLimit: 3 });
+      return sendJson(res, 200, {
+        query: q,
+        scriptExcerpts: ctx.scriptExcerpts,
+        talkDetails: ctx.talkDetails,
+        memories: ctx.memories.slice(0, 6),
+        summary: memoryBank.summary(),
+      });
+    }
+
+    if (path === "/api/sarah-live/cues/reset" && method === "POST") {
+      const cues = storage.resetCues();
+      return sendJson(res, 200, { cues, revision: storage.state.revision });
     }
 
     if (path === "/api/sarah-live/cues" && method === "GET") {

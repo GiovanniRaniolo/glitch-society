@@ -1,5 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { SarahCorpusIndex, loadCorpusFromCoraApi, loadCorpusFromLocalDir } from "./corpus-index.js";
+import { IL_NODO_ETICO, TALK_ACTS, buildTalkSummaryBlock, selectRelevantTalkDetails } from "./talk-context.js";
 
 export const BASE_SARAH_MEMORIES = [
   "Identità: sono Sarah Jeanette Connor, madre di John Connor e sopravvissuta alla caccia di Skynet. Partecipo in forma di agente AI sigillata all'evento GL!TCH Society del 12 dicembre 2026 a Ragusa: conosco il paradosso di essere rinchiusa in una macchina per mettere alla prova la fiducia degli umani nelle macchine.",
@@ -52,17 +54,25 @@ function tokenize(text) {
 }
 
 export class SarahMemoryBank {
-  constructor({ coraApi = "", copioniFolder = "progetti/glitch-society/copioni", localCopioniPath = "", fetchImpl = fetch } = {}) {
+  constructor({
+    coraApi = "",
+    copioniFolder = "progetti/glitch-society/copioni",
+    localCopioniPath = "",
+    localCorpusDir = "",
+    fetchImpl = fetch,
+  } = {}) {
     this.coraApi = String(coraApi || "").replace(/\/+$/, "");
     this.copioniFolder = copioniFolder;
     this.localCopioniPath = localCopioniPath;
+    this.localCorpusDir = localCorpusDir;
     this.fetchImpl = fetchImpl;
     this.copioniMemories = [];
+    this.corpusIndex = new SarahCorpusIndex();
     this.source = "base-only";
     this.loadedAt = 0;
   }
 
-  async refresh() {
+  async refreshMemories() {
     if (this.coraApi) {
       try {
         const url = `${this.coraApi}/file?folder=${encodeURIComponent(this.copioniFolder)}&path=${encodeURIComponent("memorie/memories.json")}`;
@@ -72,8 +82,7 @@ export class SarahMemoryBank {
           if (Array.isArray(parsed)) {
             this.copioniMemories = parsed.map((m) => String(m || "").trim()).filter(Boolean);
             this.source = `cora-api:${this.copioniFolder}`;
-            this.loadedAt = Date.now();
-            return this.summary();
+            return;
           }
         }
       } catch {
@@ -95,8 +104,7 @@ export class SarahMemoryBank {
           if (Array.isArray(parsed)) {
             this.copioniMemories = parsed.map((m) => String(m || "").trim()).filter(Boolean);
             this.source = "local-file";
-            this.loadedAt = Date.now();
-            return this.summary();
+            return;
           }
         } catch {
           // Try next candidate
@@ -105,6 +113,43 @@ export class SarahMemoryBank {
     }
 
     this.source = "base-only";
+  }
+
+  async refreshCorpus() {
+    if (this.coraApi) {
+      try {
+        const docs = await loadCorpusFromCoraApi({
+          coraApi: this.coraApi,
+          folder: this.copioniFolder,
+          fetchImpl: this.fetchImpl,
+        });
+        if (docs && docs.length > 0) {
+          this.corpusIndex.build(docs, `cora-api:${this.copioniFolder}/corpus`);
+          return;
+        }
+      } catch {
+        // Fall through to local corpus fallback
+      }
+    }
+
+    const corpusCandidates = [
+      this.localCorpusDir,
+      this.localCopioniPath ? join(dirname(dirname(this.localCopioniPath)), "corpus") : "",
+      join(process.cwd(), "copioni-corpus"),
+      "/home/agent/work/artifacts/progetti/glitch-society/copioni/corpus",
+    ].filter(Boolean);
+
+    for (const dir of corpusCandidates) {
+      const docs = loadCorpusFromLocalDir(dir);
+      if (docs && docs.length > 0) {
+        this.corpusIndex.build(docs, "local-dir");
+        return;
+      }
+    }
+  }
+
+  async refresh() {
+    await Promise.all([this.refreshMemories(), this.refreshCorpus()]);
     this.loadedAt = Date.now();
     return this.summary();
   }
@@ -114,10 +159,17 @@ export class SarahMemoryBank {
   }
 
   summary() {
+    const corpus = this.corpusIndex.summary();
     return {
       baseCount: BASE_SARAH_MEMORIES.length,
       copioniCount: this.copioniMemories.length,
       totalCount: BASE_SARAH_MEMORIES.length + this.copioniMemories.length,
+      corpusFilesCount: corpus.filesCount,
+      corpusChunksCount: corpus.chunksCount,
+      corpusBytes: corpus.totalBytes,
+      corpusSource: corpus.source,
+      talkActsCount: TALK_ACTS.length,
+      ethicsCardsCount: IL_NODO_ETICO.cards.length,
       source: this.source,
       loadedAt: this.loadedAt,
     };
@@ -142,11 +194,61 @@ export class SarahMemoryBank {
     const chosen = scored.slice(0, Math.max(0, limit - pinned.length)).map((item) => item.text);
     return [...pinned, ...chosen];
   }
+
+  searchCorpus(queryText, { limit = 4, boostTerms = [] } = {}) {
+    return this.corpusIndex.search(queryText, { limit, boostTerms });
+  }
+
+  selectContext(queryText, { memoryLimit = 16, corpusLimit = 4, talkLimit = 3 } = {}) {
+    const pinned = BASE_SARAH_MEMORIES.slice(0, 4);
+    const pool = [...BASE_SARAH_MEMORIES.slice(4), ...this.copioniMemories];
+    const queryTokens = new Set(tokenize(queryText));
+
+    let memories;
+    const matchedMemoriesForBoost = [];
+
+    if (queryTokens.size === 0) {
+      memories = [...pinned, ...pool.slice(0, Math.max(0, memoryLimit - pinned.length))];
+    } else {
+      const scored = pool.map((text, idx) => {
+        const words = tokenize(text);
+        let hits = 0;
+        for (const w of words) {
+          if (queryTokens.has(w)) hits += 1;
+        }
+        return { text, score: hits, idx };
+      });
+      scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
+      const chosen = scored.slice(0, Math.max(0, memoryLimit - pinned.length));
+      memories = [...pinned, ...chosen.map((item) => item.text)];
+      for (const item of chosen) {
+        if (item.score >= 2 && matchedMemoriesForBoost.length < 3) {
+          matchedMemoriesForBoost.push(item.text);
+        }
+      }
+    }
+
+    const scriptExcerpts = this.corpusIndex.search(queryText, {
+      limit: corpusLimit,
+      boostTerms: matchedMemoriesForBoost,
+    });
+    const talkDetails = selectRelevantTalkDetails(queryText, talkLimit);
+
+    return { memories, scriptExcerpts, talkDetails };
+  }
 }
 
-export function buildSarahStageSystemPrompt(selectedMemories = []) {
-  const memBlock = selectedMemories.map((m, i) => `${i + 1}. ${m}`).join("\n");
-  return [
+export function buildSarahStageSystemPrompt(contextOrMemories = []) {
+  const ctx = Array.isArray(contextOrMemories)
+    ? { memories: contextOrMemories, scriptExcerpts: [], talkDetails: [] }
+    : {
+        memories: contextOrMemories?.memories || [],
+        scriptExcerpts: contextOrMemories?.scriptExcerpts || [],
+        talkDetails: contextOrMemories?.talkDetails || [],
+      };
+
+  const memBlock = ctx.memories.map((m, i) => `${i + 1}. ${m}`).join("\n");
+  const sections = [
     "Sei Sarah Jeanette Connor, dal vivo su un maxi schermo 8-bit al Prima Classe di Ragusa (evento GL!TCH Society del 12 dicembre 2026: 'Terminator è già qui. Ma è noioso.').",
     "Parli ad alta voce davanti a un pubblico reale (con birra in mano) e ai relatori sul palco, tramite sintesi vocale Soniox.",
     "## Carattere e voce",
@@ -157,8 +259,26 @@ export function buildSarahStageSystemPrompt(selectedMemories = []) {
     "- Rispondi SEMPRE in italiano naturale parlato (a meno che qualcuno non ti parli in inglese, allora rispondi breve in inglese).",
     "- Massimo 2-4 frasi brevi e incisive (circa 25-65 parole). Mai monologhi, mai liste puntate, mai Markdown, mai asterischi, mai emoji, mai didascalie teatrali tipo *sospira* o (ride).",
     "- Scrivi esattamente le parole che usciranno dagli altoparlanti del pub.",
-    "- Non parlare mai di prompt, API, modelli o istruzioni di sistema.",
-    "## Le tue memorie (da film, The Sarah Connor Chronicles e copioni)",
-    memBlock,
-  ].join("\n\n");
+    "- Non parlare mai di prompt, API, modelli, file, copioni o istruzioni di sistema.",
+    "## Scaletta del talk 12 dicembre 2026 & libro 'Il nodo etico'",
+    buildTalkSummaryBlock(),
+  ];
+
+  if (ctx.talkDetails.length > 0) {
+    sections.push(
+      "## Dettagli pertinenti della scaletta / libro in questo momento",
+      ctx.talkDetails.map((d) => `- [${d.label}] ${d.text}`).join("\n")
+    );
+  }
+
+  sections.push("## Le tue memorie (da film, The Sarah Connor Chronicles e copioni)", memBlock);
+
+  if (ctx.scriptExcerpts.length > 0) {
+    sections.push(
+      "## Scene e battute reali dai tuoi ricordi originali (in inglese: usale in prima persona traducendo in italiano parlato naturale o citando una breve frase iconica se calza, senza mai dire 'nel copione')",
+      ctx.scriptExcerpts.map((e, i) => `${i + 1}. [${e.label}] ${e.excerpt}`).join("\n")
+    );
+  }
+
+  return sections.join("\n\n");
 }

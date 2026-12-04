@@ -1,37 +1,14 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { CUES_PRESET_VERSION, LEGACY_CUE_IDS, TALK_12_DEC_CUES } from "./talk-context.js";
 
-const DEFAULT_CUES = [
-  {
-    id: "cue-intro",
-    title: "01 · Apertura dal monitor",
-    text: "Buonasera Ragusa. Sì, lo so: l'ironia è tutta mia. Ho passato metà della vita a distruggere macchine e adesso eccomi qui, dentro uno schermo a otto bit, davanti a una sala piena di gente con una birra in mano. Prima che cominciate a fidarvi troppo, ricordate una cosa sola: il pulsante di spegnimento è vostro. Usatelo finché sapete ancora dov'è.",
-    usedCount: 0,
-    lastUsedAt: 0,
-  },
-  {
-    id: "cue-noioso",
-    title: "02 · Terminator è già qui, ma è noioso",
-    text: "Tutti aspettavano il robot con gli occhi rossi e il fucile al plasma. Troppo facile: quello almeno lo riconosci subito. Il Terminator del duemilaventisei è molto più furbo: ti scrive le email, ti riassume le riunioni, sceglie cosa guardi prima di dormire e ti fa dire sì senza nemmeno leggere. Non ti uccide: ti addormenta.",
-    usedCount: 0,
-    lastUsedAt: 0,
-  },
-  {
-    id: "cue-pubblico",
-    title: "03 · Provocazione al pubblico",
-    text: "Facciamo una prova veloce qui al Prima Classe. Chi di voi questa settimana ha mandato un testo, una mail o una risposta scritta da un'AI senza cambiarci una virgola? Ecco. E chi si è chiesto chi risponde se quella risposta sbaglia? Scrivetemelo pure in chat su barra sarah, vi leggo da qui dentro.",
-    usedCount: 0,
-    lastUsedAt: 0,
-  },
-  {
-    id: "cue-chiusura",
-    title: "04 · Chiusura — Nessun destino",
-    text: "Non c'è nessun destino oltre quello che costruite voi. La tecnologia non vi ruba la libertà da sola: gliela consegnate voi ogni volta che smettete di fare domande per comodità. Godetevi la birra, parlate tra esseri umani e, quando serve, ricordatevi come si stacca la spina.",
-    usedCount: 0,
-    lastUsedAt: 0,
-  },
-];
+const DEFAULT_CUES = TALK_12_DEC_CUES;
+
+function isLegacyCuePreset(cues) {
+  if (!Array.isArray(cues) || cues.length !== LEGACY_CUE_IDS.length) return false;
+  return LEGACY_CUE_IDS.every((id, idx) => cues[idx]?.id === id);
+}
 
 function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
@@ -49,6 +26,7 @@ function defaultState() {
     startedAt: now,
     updatedAt: now,
     revision: 1,
+    cuesPresetVersion: CUES_PRESET_VERSION,
     stage: {
       status: "idle",
       subtitle: "",
@@ -160,16 +138,27 @@ export class LiveStorage {
     try {
       const raw = JSON.parse(readFileSync(this.stateFile, "utf8"));
       const base = defaultState();
-      return {
+      const shouldMigrateCues =
+        Number(raw.cuesPresetVersion || 1) < CUES_PRESET_VERSION &&
+        isLegacyCuePreset(raw.cues);
+      const next = {
         ...base,
         ...raw,
+        cuesPresetVersion: shouldMigrateCues ? CUES_PRESET_VERSION : (raw.cuesPresetVersion || CUES_PRESET_VERSION),
         stage: { ...base.stage, ...(raw.stage || {}), activeSpeech: raw.stage?.activeSpeech || null },
         settings: { ...base.settings, ...(raw.settings || {}) },
         artifactSync: { ...base.artifactSync, ...(raw.artifactSync || {}) },
         transcript: Array.isArray(raw.transcript) ? raw.transcript : [],
-        cues: Array.isArray(raw.cues) && raw.cues.length > 0 ? raw.cues : base.cues,
+        cues: shouldMigrateCues
+          ? base.cues
+          : (Array.isArray(raw.cues) && raw.cues.length > 0 ? raw.cues : base.cues),
         audience: Array.isArray(raw.audience) ? raw.audience : [],
       };
+      if (shouldMigrateCues) {
+        next.revision = (Number(next.revision) || 1) + 1;
+        this.persist(next);
+      }
+      return next;
     } catch {
       const fallback = defaultState();
       this.persist(fallback);
@@ -329,14 +318,22 @@ export class LiveStorage {
     return this.state.settings;
   }
 
-  addCue({ title, text }) {
+  addCue({ title, text, act = "" }) {
     const t = String(title || "Nuova parte").trim().slice(0, 80);
     const body = String(text || "").trim().slice(0, 1200);
     if (!body) return null;
-    const cue = { id: uid("cue"), title: t || "Nuova parte", text: body, usedCount: 0, lastUsedAt: 0 };
+    const cleanAct = String(act || "").trim().slice(0, 24);
+    const cue = { id: uid("cue"), ...(cleanAct ? { act: cleanAct } : {}), title: t || "Nuova parte", text: body, usedCount: 0, lastUsedAt: 0 };
     this.state.cues.push(cue);
     this.touch();
     return cue;
+  }
+
+  resetCues() {
+    this.state.cues = DEFAULT_CUES.map((c) => ({ ...c }));
+    this.state.cuesPresetVersion = CUES_PRESET_VERSION;
+    this.touch();
+    return this.state.cues;
   }
 
   updateCue(id, patch = {}) {

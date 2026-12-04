@@ -86,8 +86,8 @@ export class SarahBrain {
       ...recent.map((r) => r.text),
       ...pendingAudience.map((q) => q.question),
     ].join(" ");
-    const memories = this.memoryBank.selectRelevant(queryText, 16);
-    const system = buildSarahStageSystemPrompt(memories);
+    const context = this.memoryBank.selectContext(queryText, { memoryLimit: 16, corpusLimit: 4, talkLimit: 3 });
+    const system = buildSarahStageSystemPrompt(context);
 
     const sensitivityGuide = {
       low: "Soglia ALTA: chiedi la parola SOLO se ti chiamano per nome ('Sarah'), se dicono una grossa ingenuità sulla fiducia nell'AI/automazione, o se c'è una domanda forte dal pubblico in chat.",
@@ -158,8 +158,8 @@ export class SarahBrain {
       audienceQuestion?.question || "",
       ...recent.map((e) => e.text),
     ].join(" ");
-    const memories = this.memoryBank.selectRelevant(contextText, 18);
-    const system = buildSarahStageSystemPrompt(memories);
+    const context = this.memoryBank.selectContext(contextText, { memoryLimit: 18, corpusLimit: 5, talkLimit: 3 });
+    const system = buildSarahStageSystemPrompt(context);
 
     const parts = [];
     if (recent.length > 0) {

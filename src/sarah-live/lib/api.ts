@@ -157,6 +157,8 @@ export const api = {
     }),
   deleteCue: (id: string) =>
     reqJson<{ ok: boolean; cues: CueItem[]; revision: number }>(`/cues/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  resetCues: () =>
+    reqJson<{ cues: CueItem[]; revision: number }>('/cues/reset', { method: 'POST' }),
   speakCue: (id: string) =>
     reqJson<{ cue: CueItem; activeSpeech: ActiveSpeech; revision: number }>(`/cues/${encodeURIComponent(id)}/speak`, {
       method: 'POST',
