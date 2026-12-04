@@ -463,3 +463,73 @@ test("sarah-live fails closed when SARAH_LIVE_PASSWORD is unset and auto-detects
   assert.equal(app.brain.baseUrl, "https://api.martllm.com/v1");
   assert.equal(app.brain.model, "deepseek/deepseek-v4.1-flash");
 });
+
+
+test("sarah-live sends reasoning_effort=none on MartLLM and deduplicates auto debate/evaluate", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-martllm-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+
+  const seenBodies = [];
+  const fakeFetch = async (url, init) => {
+    seenBodies.push({ url: String(url), body: JSON.parse(String(init.body || "{}")) });
+    return new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                wantsToSpeak: false,
+                reason: "In ascolto",
+              }),
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+  };
+
+  const app = createSarahLiveApp({
+    dataDir,
+    env: {
+      SARAH_LIVE_PASSWORD: "secret-pass",
+      MARTLLM_BUZZ_KEY: "test-martllm-key",
+    },
+    fetchImpl: fakeFetch,
+    enablePoller: false,
+  });
+  const url = await new Promise((r) => app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`)));
+  t.after(() => app.close());
+
+  const login = await fetch(`${url}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "secret-pass" }),
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+
+  await fetch(`${url}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ speaker: "Palco", role: "room", text: "Parliamo di delega e controllo.", source: "manual" }),
+  });
+
+  const first = await (await fetch(`${url}/api/sarah-live/debate/evaluate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ force: false }),
+  })).json();
+  assert.equal(first.wantsToSpeak, false);
+  assert.equal(seenBodies.length, 1);
+  assert.equal(seenBodies[0].url, "https://api.martllm.com/v1/chat/completions");
+  assert.equal(seenBodies[0].body.reasoning_effort, "none");
+  assert.ok(seenBodies[0].body.max_tokens >= 1000);
+
+  const second = await (await fetch(`${url}/api/sarah-live/debate/evaluate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ force: false }),
+  })).json();
+  assert.equal(second.skipped, true);
+  assert.equal(seenBodies.length, 1);
+});

@@ -42,6 +42,7 @@ export class SarahBrain {
     if (!this.enabled) {
       throw new BrainError("Chiave LLM (GLITCH_DEEPSEEK_API_KEY) non configurata nella cassaforte Cora.", 503);
     }
+    const isMartllm = /martllm/i.test(this.baseUrl);
     const body = {
       model: this.model,
       messages: [
@@ -50,6 +51,7 @@ export class SarahBrain {
       ],
       temperature,
       max_tokens: maxTokens,
+      ...(isMartllm ? { reasoning_effort: "none" } : {}),
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
     };
     const res = await this.fetchImpl(`${this.baseUrl}/chat/completions`, {
@@ -122,7 +124,7 @@ export class SarahBrain {
       '{"wantsToSpeak": boolean, "urgency": "high"|"medium", "triggerSource": "debate"|"audience", "audienceId": string|null, "teaser": "max 10 parole per il blink sullo schermo", "reason": "motivo sintetico per la regia", "speech": "2-4 frasi parlate in italiano naturale, zero markdown, pronte per Soniox TTS"}',
     ].join("\n");
 
-    const raw = await this.chatCompletion({ system, user, temperature: 0.72, maxTokens: 380, jsonMode: true });
+    const raw = await this.chatCompletion({ system, user, temperature: 0.72, maxTokens: 1200, jsonMode: true });
     const parsed = extractJsonObject(raw);
     if (!parsed) throw new BrainError("Impossibile leggere la decisione JSON di Sarah.", 502);
 
@@ -178,7 +180,7 @@ export class SarahBrain {
       system,
       user: parts.join("\n\n"),
       temperature: 0.78,
-      maxTokens: 280,
+      maxTokens: 800,
       jsonMode: false,
     });
     const speech = cleanForSpeech(raw);

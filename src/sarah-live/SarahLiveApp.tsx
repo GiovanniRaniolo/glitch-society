@@ -207,6 +207,7 @@ export default function App() {
   useEffect(() => {
     if (!state || !capabilities?.llm) return
     if (!state.settings.autoEvaluate) return
+    if (micMode === 'off' && !isRegiaStandalone && !regiaOpen) return
     if (state.stage.status === 'speaking' || state.pendingRequest) return
     const roomEntries = state.transcript.filter((t) => t.role !== 'sarah').length
     const now = Date.now()
@@ -221,7 +222,7 @@ export default function App() {
         })
         .catch(() => {})
     }
-  }, [state, capabilities?.llm, fetchState, notifyPeers])
+  }, [state, capabilities?.llm, micMode, isRegiaStandalone, regiaOpen, fetchState, notifyPeers])
 
   const handleToggleMic = useCallback(async () => {
     if (micMode !== 'off') {

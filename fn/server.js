@@ -212,6 +212,9 @@ export function createSarahLiveApp(options = {}) {
             model: options.llmModel ?? env.SARAH_LLM_MODEL ?? "deepseek-flash",
           };
 
+  let evaluateInFlight = false;
+  let lastAutoEvaluateAt = 0;
+
   const brain = new SarahBrain({
     apiKey: resolvedLlm.apiKey,
     baseUrl: resolvedLlm.baseUrl,
@@ -410,6 +413,17 @@ export function createSarahLiveApp(options = {}) {
 
     if (path === "/api/sarah-live/debate/evaluate" && method === "POST") {
       const body = await readJson(req, 16384);
+      const force = Boolean(body.force);
+      if (!force && (evaluateInFlight || Date.now() - lastAutoEvaluateAt < 12000)) {
+        return sendJson(res, 200, {
+          wantsToSpeak: false,
+          skipped: true,
+          reason: evaluateInFlight ? "Valutazione già in corso." : "Cooldown valutazione attivo.",
+          revision: storage.state.revision,
+        });
+      }
+      if (!force) lastAutoEvaluateAt = Date.now();
+      evaluateInFlight = true;
       const prevStatus = storage.state.stage.status;
       if (prevStatus !== "speaking") storage.updateStage({ status: "thinking" });
       try {
@@ -432,6 +446,8 @@ export function createSarahLiveApp(options = {}) {
           storage.updateStage({ status: prevStatus === "idle" ? "idle" : "listening" });
         }
         throw error;
+      } finally {
+        evaluateInFlight = false;
       }
     }
 
