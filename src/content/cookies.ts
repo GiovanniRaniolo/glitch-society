@@ -1,10 +1,11 @@
 import type { LegalContent } from "./legalTypes";
 import { siteContent } from "./site";
 
-// Il sito non imposta cookie e non salva dati nel browser (verificato il 26/11): niente banner.
+// Il sito non usa cookie di profilazione o analytics: niente banner.
+// Solo la chat embed di /sarah usa un identificativo tecnico in localStorage per mantenere aperta la conversazione.
 export const cookiesContent: LegalContent = {
   title: "Cookie Policy",
-  lastUpdate: "Novembre 2026",
+  lastUpdate: "Dicembre 2026",
   sections: [
     {
       id: 1,
@@ -12,7 +13,21 @@ export const cookiesContent: LegalContent = {
       content: [
         {
           type: "text",
-          text: "Questo sito **non usa cookie**, né tecnici né di terze parti, e non salva dati nel tuo browser: per questo non ti chiediamo nessun consenso."
+          text: "Questo sito **non usa cookie** di profilazione, analytics o marketing, né propri né di terze parti: per questo non ti chiediamo alcun consenso tramite banner."
+        }
+      ]
+    },
+    {
+      id: 2,
+      title: "Archiviazione tecnica nella chat /sarah",
+      content: [
+        {
+          type: "text",
+          text: "Sulle pagine del sito non salviamo dati nel tuo browser. Solo quando apri [/sarah](/sarah), il riquadro della chat pubblica (ospitato su Cora) salva nell'archiviazione locale del browser (**localStorage**, isolata per questo sito) un identificativo casuale e anonimo necessario a mantenere aperta la conversazione tra un ricaricamento e l'altro."
+        },
+        {
+          type: "text",
+          text: "Questo identificativo ha finalità esclusivamente tecnica, non viene usato per tracciarti su altri siti e può essere rimosso in qualsiasi momento cancellando i dati del browser. Per i dati inseriti nella chat consulta la [Privacy Policy](/privacy-policy)."
         }
       ]
     }
