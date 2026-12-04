@@ -40,7 +40,7 @@ const Sarah = () => {
 
           {/*
             Ordine DOM pensato per il telefono al pub:
-            1) Intestazione compatta con volto pixel art + nome
+            1) Intestazione compatta con ritratto + nome
             2) Finestra chat live subito raggiungibile senza scorrere muri di testo
             3) Dossier evento e spunti sotto (su desktop a sinistra della chat)
           */}
@@ -51,10 +51,9 @@ const Sarah = () => {
                 <img
                   src={t.avatar.src}
                   alt={t.avatar.alt}
-                  width={68}
-                  height={68}
-                  className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 border border-neon-pink/70 bg-[#080808] block"
-                  style={{ imageRendering: 'pixelated' }}
+                  width={72}
+                  height={72}
+                  className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 border border-neon-pink/70 bg-[#080808] block object-cover"
                 />
                 <div className="min-w-0">
                   <h1 className="font-display text-3xl sm:text-4xl text-foreground leading-none tracking-tight">
