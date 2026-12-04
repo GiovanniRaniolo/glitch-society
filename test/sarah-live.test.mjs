@@ -1012,21 +1012,38 @@ test("embed deletion reconciliation removes deleted Cora conversations without t
   assert.equal(q1.name, "Giulia");
   assert.equal(q1.delivered, true);
 
-  // Empty question -> 400; too long -> 400 (note: counts toward rate limit only before validation? Wait - test with fresh or within limit)
+  // Missing or whitespace-only name -> 400 (use distinct forwarded IP so rate-limit budget below stays focused on valid flow)
+  const qNoNameRes = await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Forwarded-For": "198.51.100.20" },
+    body: JSON.stringify({ question: "Domanda senza nome" }),
+  });
+  assert.equal(qNoNameRes.status, 400);
+  const qNoName = await qNoNameRes.json();
+  assert.match(qNoName.error, /nome/i);
+
+  const qBlankNameRes = await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Forwarded-For": "198.51.100.20" },
+    body: JSON.stringify({ name: "   ", question: "Domanda con nome vuoto" }),
+  });
+  assert.equal(qBlankNameRes.status, 400);
+
+  // 2nd valid question from default IP succeeds with explicit name
   const q2Res = await fetch(`${url}/api/sarah-live/public/question`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question: "Seconda domanda live dal pub" }),
+    body: JSON.stringify({ name: "Marco", question: "Seconda domanda live dal pub" }),
   });
   assert.equal(q2Res.status, 201);
   const q2 = await q2Res.json();
-  assert.equal(q2.name, "Pubblico /sarah");
+  assert.equal(q2.name, "Marco");
 
   // 3rd request within window hits rate limit (max=2)
   const q3Res = await fetch(`${url}/api/sarah-live/public/question`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question: "Troppo veloce" }),
+    body: JSON.stringify({ name: "Marco", question: "Troppo veloce" }),
   });
   assert.equal(q3Res.status, 429);
 

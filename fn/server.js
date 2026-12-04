@@ -384,6 +384,15 @@ export function createSarahLiveApp(options = {}) {
         });
       }
       const body = await readJson(req, 4096);
+      const cleanName = String(body.name || "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, PUBLIC_NAME_MAX_CHARS);
+      if (!cleanName) {
+        return sendJson(res, 400, {
+          error: "Inserisci il tuo nome prima di inviare la domanda al palco.",
+        });
+      }
       const cleanQuestion = String(body.question || "").replace(/\s+/g, " ").trim();
       if (!cleanQuestion) {
         return sendJson(res, 400, { error: "Scrivi una domanda prima di inviare." });
@@ -393,9 +402,6 @@ export function createSarahLiveApp(options = {}) {
           error: `La domanda può avere al massimo ${PUBLIC_QUESTION_MAX_CHARS} caratteri.`,
         });
       }
-      const cleanName =
-        String(body.name || "").replace(/\s+/g, " ").trim().slice(0, PUBLIC_NAME_MAX_CHARS) ||
-        "Pubblico /sarah";
       const item = storage.addAudienceQuestion({
         name: cleanName,
         question: cleanQuestion,

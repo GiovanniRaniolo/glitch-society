@@ -68,7 +68,9 @@ export function SarahLiveQueueChat({
   const [question, setQuestion] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [nameError, setNameError] = useState(false)
   const listEndRef = useRef<HTMLDivElement>(null)
+  const nameInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -107,8 +109,13 @@ export function SarahLiveQueueChat({
     if (!draftPrompt?.text) return
     setQuestion(draftPrompt.text)
     setError('')
+    setNameError(false)
     window.setTimeout(() => {
-      textareaRef.current?.focus()
+      if (!nameInputRef.current?.value.trim()) {
+        nameInputRef.current?.focus()
+      } else {
+        textareaRef.current?.focus()
+      }
     }, 0)
   }, [draftPrompt])
 
@@ -117,25 +124,34 @@ export function SarahLiveQueueChat({
   }, [messages.length])
 
   const sendQuestion = async () => {
+    if (sending) return
+    const cleanName = name.replace(/\s+/g, ' ').trim().slice(0, 40)
+    if (!cleanName) {
+      setNameError(true)
+      setError(q.nameRequiredError)
+      nameInputRef.current?.focus()
+      return
+    }
+
     const cleanQuestion = question.replace(/\s+/g, ' ').trim()
-    if (!cleanQuestion || sending) return
+    if (!cleanQuestion) return
     if (cleanQuestion.length > q.maxChars) {
       setError(`Massimo ${q.maxChars} caratteri per domanda.`)
       return
     }
 
-    const cleanName = name.replace(/\s+/g, ' ').trim().slice(0, 40)
     const tempId = `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
     const now = Date.now()
 
     setSending(true)
     setError('')
+    setNameError(false)
     setQuestion('')
     setMessages((prev) => [
       ...prev,
       {
         id: tempId,
-        name: cleanName || q.defaultSenderLabel,
+        name: cleanName,
         question: cleanQuestion,
         createdAt: now,
         status: 'sending',
@@ -178,6 +194,7 @@ export function SarahLiveQueueChat({
             ? {
                 ...m,
                 id: String(data.id || tempId),
+                name: String(data.name || cleanName),
                 createdAt: Number(data.createdAt || now),
                 status: 'delivered',
               }
@@ -196,6 +213,17 @@ export function SarahLiveQueueChat({
   const onSubmit = (event: FormEvent) => {
     event.preventDefault()
     void sendQuestion()
+  }
+
+  const onNameKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      if (!question.trim()) {
+        textareaRef.current?.focus()
+      } else {
+        void sendQuestion()
+      }
+    }
   }
 
   const onTextareaKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -280,6 +308,7 @@ export function SarahLiveQueueChat({
 
       <form
         onSubmit={onSubmit}
+        noValidate
         className="shrink-0 border-t border-border bg-[#0F0F0F] p-3 sm:p-4 space-y-2.5"
       >
         {error && (
@@ -292,14 +321,35 @@ export function SarahLiveQueueChat({
         )}
 
         <div className="flex items-center gap-2">
+          <label
+            htmlFor="sarah-stage-name"
+            className="shrink-0 font-mono text-xs text-muted-foreground"
+          >
+            {q.nameLabel}
+            <span className="text-primary ml-0.5" aria-hidden="true">
+              *
+            </span>
+          </label>
           <input
+            id="sarah-stage-name"
+            ref={nameInputRef}
             type="text"
+            required
+            aria-required="true"
+            aria-invalid={nameError || undefined}
+            autoComplete="name"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value)
+              if (nameError) setNameError(false)
+              if (error) setError('')
+            }}
+            onKeyDown={onNameKeyDown}
             maxLength={40}
             placeholder={q.namePlaceholder}
-            aria-label={q.namePlaceholder}
-            className="w-full sm:max-w-[240px] bg-black border border-border px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
+            className={`w-full sm:max-w-[240px] bg-black border px-3 py-2 font-mono text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary ${
+              nameError ? 'border-neon-pink' : 'border-border'
+            }`}
           />
           {question.length >= 300 && (
             <span className="ml-auto font-mono text-[11px] text-muted-foreground tabular-nums">
@@ -315,7 +365,7 @@ export function SarahLiveQueueChat({
             value={question}
             onChange={(e) => {
               setQuestion(e.target.value)
-              if (error) setError('')
+              if (error && !nameError) setError('')
             }}
             onKeyDown={onTextareaKeyDown}
             maxLength={q.maxChars}

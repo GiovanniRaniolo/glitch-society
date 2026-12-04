@@ -42,16 +42,17 @@ export const sarahContent = {
   stageQueue: {
     banner:
       'Talk in corso: le domande vanno dritte in regia. Sarah risponde dal palco, non qui in chat.',
-    emptyLead: 'Scrivi qui sotto la tua domanda per Sarah.',
+    emptyLead: 'Scrivi il tuo nome e la tua domanda per Sarah.',
     emptyHint: 'Quando compare la spunta arancione sul messaggio, la regia lo ha già ricevuto.',
-    namePlaceholder: 'Il tuo nome (opzionale)',
+    nameLabel: 'Nome',
+    namePlaceholder: 'Il tuo nome',
+    nameRequiredError: 'Inserisci il tuo nome prima di inviare la domanda al palco.',
     questionPlaceholder: 'Scrivi la tua domanda per il palco…',
     sendLabel: 'Invia',
     sendingLabel: 'Invio…',
     deliveredLabel: 'Consegnato in regia',
     sendingStatusLabel: 'Invio in corso',
     usePromptLabel: 'Usa',
-    defaultSenderLabel: 'Tu',
     maxChars: 400,
   },
 
