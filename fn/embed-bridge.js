@@ -59,7 +59,7 @@ export class EmbedBridge {
       return { url: this.feedUrl, headers };
     }
     if (this.coraApi && this.embedToken) {
-      const qs = new URLSearchParams({ embed: this.embedToken, limit: "100" });
+      const qs = new URLSearchParams({ embed: this.embedToken, limit: "200" });
       return {
         url: `${this.coraApi}/embed/messages?${qs.toString()}`,
         headers: { Accept: "application/json" },
@@ -104,20 +104,42 @@ export class EmbedBridge {
             ? data
             : [];
       let imported = 0;
+      const latestVisitorExternalId = new Map();
+      const pairedReplies = new Map();
+      for (const item of items) {
+        const visitorKey = String(item.visitor || item.visitorId || "").trim();
+        const role = String(item.role || "visitor").trim().toLowerCase();
+        if (role === "visitor") {
+          const text = String(item.question || item.content || item.text || "").trim();
+          if (!text) continue;
+          const externalId = String(
+            item.id ?? `${visitorKey || "v"}:${item.at || item.createdAt || text.slice(0, 32)}`
+          );
+          if (visitorKey) latestVisitorExternalId.set(visitorKey, externalId);
+        } else if (role === "agent" && visitorKey) {
+          const replyText = String(item.content || item.text || "").trim();
+          const lastQuestionId = latestVisitorExternalId.get(visitorKey);
+          if (replyText && lastQuestionId && !pairedReplies.has(lastQuestionId)) {
+            pairedReplies.set(lastQuestionId, replyText);
+          }
+        }
+      }
       for (const item of items) {
         if (item.role && item.role !== "visitor") continue;
         const text = String(item.question || item.content || item.text || "").trim();
         if (!text) continue;
+        const visitorKey = String(item.visitor || item.visitorId || "").trim();
         const externalId = String(
-          item.id || `${item.visitor || item.visitorId || "v"}:${item.at || item.createdAt || text.slice(0, 32)}`
+          item.id ?? `${visitorKey || "v"}:${item.at || item.createdAt || text.slice(0, 32)}`
         );
         const added = this.storage.addAudienceQuestion({
           externalId,
-          visitorId: item.visitor || item.visitorId || "",
+          visitorId: visitorKey,
           name: item.name || item.visitorName || "Pubblico /sarah",
           question: text,
-          sarahChatReply: item.reply || item.sarahChatReply || "",
+          sarahChatReply: item.reply || item.sarahChatReply || pairedReplies.get(externalId) || "",
           source: "cora-embed",
+          createdAt: Number(item.at || item.createdAt || 0),
         });
         if (added) imported += 1;
       }

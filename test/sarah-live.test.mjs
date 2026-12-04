@@ -809,7 +809,9 @@ test("sarah-live realtime TTS WebSocket token, PCM stream endpoint, and liveCapt
 test("sarah-live embedAutoSync toggle and native $CORA_API/embed/messages sync + 404 fallback", async (t) => {
   const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-autosync-"));
   let embedEndpointEnabled = false;
+  let includeAgentReply = false;
   let embedPollCalls = 0;
+  const questionAt = Date.now() - 2000;
 
   const coraMock = await startMockServer(async (req, res) => {
     const u = new URL(req.url, "http://127.0.0.1");
@@ -819,21 +821,32 @@ test("sarah-live embedAutoSync toggle and native $CORA_API/embed/messages sync +
         res.writeHead(404, { "Content-Type": "application/json" });
         return res.end(JSON.stringify({ error: "use /folders, /files or /file" }));
       }
+      const messages = [
+        {
+          id: 101,
+          visitor: "vis_a",
+          name: "Marco",
+          role: "visitor",
+          content: "Sarah, pensi che gli agenti AI possano davvero rifiutare un ordine?",
+          at: questionAt,
+        },
+      ];
+      if (includeAgentReply) {
+        messages.push({
+          id: 102,
+          visitor: "vis_a",
+          name: "Marco",
+          role: "agent",
+          content: "Solo se glielo impedisce chi tiene la spina.",
+          at: questionAt + 1200,
+        });
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(
         JSON.stringify({
-          embedToken: u.searchParams.get("embed"),
-          messages: [
-            {
-              id: "em_1",
-              visitor: "vis_a",
-              name: "Marco",
-              role: "visitor",
-              content: "Sarah, pensi che gli agenti AI possano davvero rifiutare un ordine?",
-              reply: "Solo se glielo impedisce chi tiene la spina.",
-              at: Date.now() - 2000,
-            },
-          ],
+          embed: u.searchParams.get("embed"),
+          agent: { id: "ag_sarah", name: "Sarah Connor" },
+          messages,
         })
       );
     }
@@ -902,5 +915,16 @@ test("sarah-live embedAutoSync toggle and native $CORA_API/embed/messages sync +
   assert.equal(st1.state.audience.length, 1);
   assert.equal(st1.state.audience[0].name, "Marco");
   assert.equal(st1.state.audience[0].source, "cora-embed");
-  assert.ok(embedPollCalls >= 2);
+  assert.equal(st1.state.audience[0].createdAt, questionAt);
+  assert.equal(st1.state.audience[0].sarahChatReply, "");
+
+  // When Sarah's agent reply arrives later on /embed/messages, enrich existing question without duplicating it
+  includeAgentReply = true;
+  const sync2 = await (await fetch(`${url}/api/sarah-live/audience/sync`, { method: "POST", headers: { Cookie: cookie } })).json();
+  assert.equal(sync2.ok, true);
+  assert.equal(sync2.imported, 0);
+  const st2 = await (await fetch(`${url}/api/sarah-live/state`, { headers: { Cookie: cookie } })).json();
+  assert.equal(st2.state.audience.length, 1);
+  assert.equal(st2.state.audience[0].sarahChatReply, "Solo se glielo impedisce chi tiene la spina.");
+  assert.ok(embedPollCalls >= 3);
 });

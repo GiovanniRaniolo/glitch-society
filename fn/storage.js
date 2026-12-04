@@ -370,22 +370,39 @@ export class LiveStorage {
     return true;
   }
 
-  addAudienceQuestion({ externalId = "", visitorId = "", name = "Ospite", question = "", sarahChatReply = "", source = "manual" }) {
+  addAudienceQuestion({
+    externalId = "",
+    visitorId = "",
+    name = "Ospite",
+    question = "",
+    sarahChatReply = "",
+    source = "manual",
+    createdAt = 0,
+  }) {
     const cleanQ = String(question || "").replace(/\s+/g, " ").trim().slice(0, 600);
     if (!cleanQ) return null;
-    if (externalId && this.state.audience.some((item) => item.externalId === externalId)) {
-      return null;
+    const cleanReply = String(sarahChatReply || "").trim().slice(0, 800);
+    if (externalId) {
+      const existing = this.state.audience.find((item) => item.externalId === externalId);
+      if (existing) {
+        if (!existing.sarahChatReply && cleanReply) {
+          existing.sarahChatReply = cleanReply;
+          this.touch();
+        }
+        return null;
+      }
     }
+    const ts = Number(createdAt);
     const item = {
       id: uid("aud"),
       externalId: externalId || "",
       visitorId: String(visitorId || "").slice(0, 64),
       name: String(name || "Ospite").trim().slice(0, 60) || "Ospite",
       question: cleanQ,
-      sarahChatReply: String(sarahChatReply || "").trim().slice(0, 800),
+      sarahChatReply: cleanReply,
       status: "new",
       source: source === "cora-embed" ? "cora-embed" : "manual",
-      createdAt: Date.now(),
+      createdAt: Number.isFinite(ts) && ts > 0 ? ts : Date.now(),
     };
     this.state.audience.unshift(item);
     if (this.state.audience.length > 200) this.state.audience = this.state.audience.slice(0, 200);

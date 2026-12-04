@@ -25,6 +25,7 @@ writeFileSync(
       image: "node:22-alpine",
       command: ["node", "fn/server.js"],
       artifacts: ["progetti/glitch-society/*"],
+      embeds: ["e2jyuVd9GHKM4fxwi6fBXQ5F"],
     },
     null,
     2
