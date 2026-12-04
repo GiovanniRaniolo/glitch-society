@@ -13,8 +13,8 @@ export const sarahContent = {
   },
 
   avatar: {
-    src: '/sarah-avatar.png?v=2',
-    alt: 'Ritratto di Sarah Connor',
+    src: '/sarah-avatar.png?v=3',
+    alt: 'Ritratto 8-bit di Sarah Connor',
   },
 
   name: 'Sarah Connor',

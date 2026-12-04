@@ -53,7 +53,7 @@ const Sarah = () => {
                   alt={t.avatar.alt}
                   width={72}
                   height={72}
-                  className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 border border-neon-pink/70 bg-[#080808] block object-cover"
+                  className="w-16 h-16 sm:w-[72px] sm:h-[72px] shrink-0 border border-neon-pink/70 bg-[#080808] block object-cover [image-rendering:pixelated]"
                 />
                 <div className="min-w-0">
                   <h1 className="font-display text-3xl sm:text-4xl text-foreground leading-none tracking-tight">
