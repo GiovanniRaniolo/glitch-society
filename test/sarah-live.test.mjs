@@ -89,9 +89,26 @@ test("sarah-live full backend integration: auth, 67 memories, Soniox STT/TTS, bl
       res.writeHead(200, { "Content-Type": "audio/mpeg" });
       return res.end(fakeMp3);
     }
+    if (url.pathname === "/v1/tts-models" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(
+        JSON.stringify({
+          models: [
+            {
+              id: "tts-rt-v2",
+              voices: [
+                { id: "Riccardo", name: "Riccardo", gender: "male", description: "Italian male voice" },
+                { id: "Valeria", name: "Valeria", gender: "female", description: "Italian female voice" },
+                { id: "Giulia", name: "Giulia", gender: "female", description: "Italian female voice" },
+              ],
+            },
+          ],
+        })
+      );
+    }
     if (url.pathname === "/v1/voices" && req.method === "GET") {
       res.writeHead(200, { "Content-Type": "application/json" });
-      return res.end(JSON.stringify({ voices: [{ id: "Giulia", name: "Giulia", gender: "female", description: "Italian female" }] }));
+      return res.end(JSON.stringify({ voices: [{ id: "custom-voice-1", name: "Giovanni", gender: "", description: "" }] }));
     }
     res.writeHead(404);
     res.end("{}");

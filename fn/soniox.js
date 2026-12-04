@@ -171,27 +171,70 @@ export class SonioxClient {
     if (this.voicesCache.items && Date.now() - this.voicesCache.at < CACHE_TTL_MS) {
       return this.voicesCache.items;
     }
+    const accentOf = (description, languages) => {
+      const desc = String(description || "");
+      if (/\bItalian\b/i.test(desc)) return "it";
+      if (/\b(English|American|British|Australian|Irish|Scottish)\b/i.test(desc)) return "en";
+      if (/\b(Spanish|Mexican|Argentin\w*|Colombian|Castilian)\b/i.test(desc)) return "es";
+      if (/\b(French|Parisian)\b/i.test(desc)) return "fr";
+      if (/\b(German|Austrian)\b/i.test(desc)) return "de";
+      if (/\b(Portuguese|Brazilian)\b/i.test(desc)) return "pt";
+      return (Array.isArray(languages) && languages[0]) || "";
+    };
+    const normalize = (v, custom = false) => ({
+      id: String(v.id || v.name || ""),
+      name: String(v.name || v.id || ""),
+      gender: String(v.gender || "").toLowerCase(),
+      language: accentOf(v.description, v.languages) || (custom ? "custom" : "en"),
+      description: String(v.description || (custom ? "Custom voice" : "")).slice(0, 200),
+    });
+
+    const byId = new Map();
     try {
-      const res = await this.request(`${this.apiBase}/v1/voices`, { timeoutMs: 12000 });
+      const res = await this.request(`${this.apiBase}/v1/tts-models`, { timeoutMs: 12000 });
       const data = await res.json();
-      const raw = Array.isArray(data?.voices) ? data.voices : Array.isArray(data) ? data : [];
-      if (raw.length > 0) {
-        const mapped = raw.map((v) => ({
-          id: String(v.id || v.name || ""),
-          name: String(v.name || v.id || ""),
-          gender: String(v.gender || "").toLowerCase(),
-          language: /\bItalian\b/i.test(String(v.description || "")) ? "it" : (Array.isArray(v.languages) && v.languages[0]) || "en",
-          description: String(v.description || ""),
-        })).filter((v) => v.id);
-        mapped.sort((a, b) => {
-          const score = (v) => (v.id === "Giulia" ? 0 : v.id === "Valeria" ? 1 : v.language === "it" && v.gender === "female" ? 2 : v.language === "it" ? 3 : 4);
-          return score(a) - score(b) || a.name.localeCompare(b.name);
-        });
-        this.voicesCache = { items: mapped, at: Date.now() };
-        return mapped;
+      const models = Array.isArray(data?.models) ? data.models : [];
+      const model = models.find((m) => m.id === TTS_MODEL) || models[0];
+      const builtIn = Array.isArray(model?.voices) ? model.voices : [];
+      for (const v of builtIn) {
+        const item = normalize(v, false);
+        if (item.id && !byId.has(item.id)) byId.set(item.id, item);
       }
     } catch {
-      // Fallback to curated catalog
+      // Keep fallback below if built-in catalog fails
+    }
+
+    try {
+      const res = await this.request(`${this.apiBase}/v1/voices`, { timeoutMs: 8000 });
+      const data = await res.json();
+      const custom = Array.isArray(data?.voices) ? data.voices : Array.isArray(data) ? data : [];
+      for (const v of custom) {
+        const item = normalize(v, true);
+        if (item.id && !byId.has(item.id)) byId.set(item.id, item);
+      }
+    } catch {
+      // Custom voices endpoint is optional
+    }
+
+    if (byId.size > 0) {
+      const mapped = [...byId.values()];
+      mapped.sort((a, b) => {
+        const score = (v) =>
+          v.id === "Giulia"
+            ? 0
+            : v.id === "Valeria"
+              ? 1
+              : v.language === "it" && v.gender === "female"
+                ? 2
+                : v.language === "it"
+                  ? 3
+                  : v.language === "custom"
+                    ? 4
+                    : 5;
+        return score(a) - score(b) || a.name.localeCompare(b.name);
+      });
+      this.voicesCache = { items: mapped, at: Date.now() };
+      return mapped;
     }
     return FALLBACK_VOICES;
   }
