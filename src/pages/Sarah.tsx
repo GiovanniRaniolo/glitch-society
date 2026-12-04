@@ -179,7 +179,7 @@ const Sarah = () => {
                   <p className="font-mono text-xs sm:text-sm text-neon-pink mt-2">{t.role}</p>
                 </div>
               </div>
-              <p className="mt-4 text-base font-medium text-foreground leading-relaxed max-w-[60ch]">
+              <p className="mt-4 text-base font-semibold text-foreground leading-relaxed max-w-[60ch]">
                 {t.intro}
               </p>
 
@@ -325,7 +325,7 @@ const Sarah = () => {
 
             <aside className="lg:col-span-4 lg:row-start-2 space-y-6">
               <div className="border border-dashed border-border bg-card/80 p-4 sm:p-5">
-                <h2 className="font-mono text-xs font-medium uppercase tracking-wider text-foreground/80 mb-3">
+                <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground/90 mb-3">
                   {t.prompts.heading}
                 </h2>
                 <ul className="space-y-2.5">
@@ -334,10 +334,10 @@ const Sarah = () => {
                     return (
                       <li
                         key={prompt}
-                        className="flex items-start justify-between gap-2 text-sm font-medium text-foreground leading-snug"
+                        className="flex items-start justify-between gap-2 text-sm font-semibold text-foreground leading-snug"
                       >
                         <div className="flex items-start gap-2 min-w-0">
-                          <span aria-hidden="true" className="font-mono font-semibold text-neon-pink shrink-0">
+                          <span aria-hidden="true" className="font-mono font-bold text-neon-pink shrink-0">
                             ?&gt;
                           </span>
                           <span>{prompt}</span>
@@ -346,7 +346,7 @@ const Sarah = () => {
                           <button
                             type="button"
                             onClick={() => applyPromptToStageQueue(prompt)}
-                            className="shrink-0 inline-flex items-center gap-1 font-mono text-xs font-medium text-foreground/80 hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="shrink-0 inline-flex items-center gap-1 font-mono text-xs font-semibold text-foreground/90 hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             aria-label={`${t.stageQueue.usePromptLabel}: ${prompt}`}
                           >
                             <ArrowUpRight className="w-3.5 h-3.5" />
@@ -356,7 +356,7 @@ const Sarah = () => {
                           <button
                             type="button"
                             onClick={() => copyPrompt(prompt, idx)}
-                            className="shrink-0 inline-flex items-center gap-1 font-mono text-xs font-medium text-foreground/80 hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                            className="shrink-0 inline-flex items-center gap-1 font-mono text-xs font-semibold text-foreground/90 hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                             aria-label={`${copied ? t.prompts.copiedLabel : t.prompts.copyLabel}: ${prompt}`}
                           >
                             {copied ? (
@@ -382,7 +382,7 @@ const Sarah = () => {
                 <h2 className="font-display text-lg text-foreground leading-snug">
                   {t.eventCard.title}
                 </h2>
-                <ul className="space-y-2 text-sm font-medium text-foreground/85">
+                <ul className="space-y-2 text-sm font-semibold text-foreground">
                   <li className="flex items-start gap-2.5">
                     <Calendar className="w-4 h-4 text-primary shrink-0 mt-0.5" />
                     <span>{t.eventCard.when}</span>
@@ -399,7 +399,7 @@ const Sarah = () => {
                 <div className="pt-1">
                   <Link
                     to={t.eventCard.detailsHref}
-                    className="font-mono text-xs font-medium text-primary underline underline-offset-4 hover:text-foreground transition-colors"
+                    className="font-mono text-xs font-bold text-primary underline underline-offset-4 hover:text-foreground transition-colors"
                   >
                     {t.eventCard.detailsLabel}
                   </Link>
