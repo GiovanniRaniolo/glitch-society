@@ -1,11 +1,10 @@
-// Testi e configurazione della pagina /sarah (componente: pages/Sarah.tsx).
-// Chat pubblica inline di Cora per l'agente sigillata «Sarah Connor» (evento 12 dicembre 2026).
+// Copy and configuration for /sarah (component: pages/Sarah.tsx).
 
 export const sarahContent = {
   path: '/sarah',
   pageTitle: 'Sarah Connor — Ospite AI del 12 dicembre',
   metaDescription:
-    "Parla con l'agente AI sigillata nei panni di Sarah Connor: memoria completa tra film e The Sarah Connor Chronicles, ospite speciale di GL!TCH Society il 12 dicembre 2026 al Prima Classe di Ragusa.",
+    "Parla con Sarah Connor, ospite AI del 12 dicembre al Prima Classe di Ragusa con GL!TCH Society, pronta a mettere alla prova la nostra fiducia nell'AI.",
 
   backLink: {
     label: "Torna all'evento",
@@ -21,15 +20,15 @@ export const sarahContent = {
   role: 'Ospite AI · 12 Dicembre 2026',
 
   intro:
-    "Per l'evento del 12 dicembre abbiamo messo Sarah Connor dentro una macchina. È un'agente Cora sigillata, con la memoria della saga — dai film a The Sarah Connor Chronicles — pronta a mettere alla prova la nostra fiducia nell'AI.",
+    "Per l'evento del 12 dicembre abbiamo messo Sarah Connor dentro una macchina, pronta a mettere alla prova la nostra fiducia nell'AI.",
 
   terminal: {
     title: 'sarah@gl!tch: ~/channel',
     liveTitle: 'sarah@gl!tch: ~/palco',
-    status: 'SEALED',
+    status: 'ONLINE',
     liveStatus: 'LIVE PALCO',
     openExternalLabel: 'Apri a schermo intero',
-    iframeTitle: 'Chat pubblica con Sarah Connor (agente Cora)',
+    iframeTitle: 'Chat pubblica con Sarah Connor',
     liveRegionLabel: 'Canale domande live per Sarah Connor sul palco',
   },
 

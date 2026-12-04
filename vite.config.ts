@@ -45,7 +45,7 @@ const staticRouteEntries = (): Plugin => ({
 
     writeEntry('sarah', {
       title: 'Sarah Connor — Ospite AI del 12 dicembre | GL!TCH Society',
-      desc: "Parla con l&#39;agente AI sigillata nei panni di Sarah Connor: memoria completa tra film e The Sarah Connor Chronicles, ospite speciale di GL!TCH Society il 12 dicembre 2026 al Prima Classe di Ragusa.",
+      desc: "Parla con Sarah Connor, ospite AI del 12 dicembre al Prima Classe di Ragusa con GL!TCH Society, pronta a mettere alla prova la nostra fiducia nell&#39;AI.",
     })
 
     writeEntry('sarah-live', {
