@@ -43,6 +43,7 @@ Esportazioni raccolte in `src/components/sections/index.ts`; composizione in `sr
 | Rotta | Pagina | Testi |
 |---|---|---|
 | `/` | `src/pages/Index.tsx` | vedi tabella sopra |
+| `/sarah` | `src/pages/Sarah.tsx` | `content/sarah.ts` (embed inline Cora agente sigillata Sarah Connor) |
 | `/privacy-policy` | `src/pages/PrivacyPolicy.tsx` → `components/LegalPage.tsx` | `content/privacy.ts` (P.IVA → T02) |
 | `/cookie-policy` | `src/pages/CookiePolicy.tsx` → `components/LegalPage.tsx` | `content/cookies.ts` |
 | `*` (404) | `src/pages/NotFound.tsx` | `content/notFound.ts` (`notFoundContent`) |

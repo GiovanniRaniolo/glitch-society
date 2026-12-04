@@ -91,6 +91,10 @@ export const featuredCourseContent = {
     guest: {
       label: 'Ospite speciale prevista',
       text: 'Un’agente AI nei panni di Sarah Connor, pronta a mettere alla prova la nostra fiducia nelle macchine.',
+      cta: {
+        label: 'Parla con Sarah',
+        url: '/sarah',
+      },
     },
   },
 

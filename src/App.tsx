@@ -1,5 +1,6 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom'
 import Index from './pages/Index'
+import Sarah from './pages/Sarah'
 import NotFound from './pages/NotFound'
 import PrivacyPolicy from './pages/PrivacyPolicy'
 import CookiePolicy from './pages/CookiePolicy'
@@ -15,6 +16,7 @@ function App() {
       <IntroOnce>
         <Routes>
           <Route path="/" element={<Index />} />
+          <Route path="/sarah" element={<Sarah />} />
           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
           <Route path="/cookie-policy" element={<CookiePolicy />} />
           <Route path="*" element={<NotFound />} />

@@ -171,9 +171,16 @@ export const FeaturedCourseSection = () => {
                 </div>
 
                 {/* Ospite speciale */}
-                <div className="border border-neon-pink/60 bg-neon-pink/[0.06] p-5 md:p-6 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4">
-                  <p className="font-mono text-sm text-neon-pink shrink-0">&gt; {about.guest.label}:</p>
-                  <p className="text-foreground text-lg leading-snug">{about.guest.text}</p>
+                <div className="border border-neon-pink/60 bg-neon-pink/[0.06] p-5 md:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4 min-w-0">
+                    <p className="font-mono text-sm text-neon-pink shrink-0">&gt; {about.guest.label}:</p>
+                    <p className="text-foreground text-lg leading-snug">{about.guest.text}</p>
+                  </div>
+                  <div className="shrink-0">
+                    <CtaLink href={about.guest.cta.url} icon={ArrowRight} iconEnd variant="neonPink" size="sm">
+                      {about.guest.cta.label}
+                    </CtaLink>
+                  </div>
                 </div>
               </div>
 

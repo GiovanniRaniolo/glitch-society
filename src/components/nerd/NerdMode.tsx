@@ -64,6 +64,7 @@ const COMMANDS = [
   'mission',
   'etica',
   'evento',
+  'sarah',
   'community',
   'partner',
   'contatti',
@@ -206,6 +207,11 @@ export const NerdMode = () => {
 
   const goTo = useCallback(
     (where: string) => {
+      if (where === 'sarah') {
+        close()
+        navigate('/sarah')
+        return
+      }
       const anchor = SECTIONS[where]
       if (anchor === undefined) {
         print(<span className="text-neon-pink">{where ? t.gotoMissing(where) : t.gotoUsage}</span>)
@@ -402,6 +408,9 @@ export const NerdMode = () => {
         case 'mail':
           openExternal(`mailto:${siteContent.contactEmail}`, 'la tua app di posta')
           break
+        case 'sarah':
+          goTo('sarah')
+          break
         case 'vai':
           goTo(arg === '..' || arg === '~' ? 'home' : arg)
           break
@@ -500,7 +509,7 @@ export const NerdMode = () => {
       options = COMMANDS.filter((c) => c.startsWith(parts[0].toLowerCase()))
     } else {
       const head = ALIASES[parts[0].toLowerCase()] ?? parts[0].toLowerCase()
-      const pool = head === 'cat' ? Object.keys(FILES) : head === 'vai' ? ['evento', 'mission', 'etica', 'community', 'partner', 'home'] : []
+      const pool = head === 'cat' ? Object.keys(FILES) : head === 'vai' ? ['evento', 'sarah', 'mission', 'etica', 'community', 'partner', 'home'] : []
       prefix = parts.slice(0, -1).join(' ') + ' '
       options = pool.filter((p) => p.startsWith(parts[parts.length - 1]))
     }
