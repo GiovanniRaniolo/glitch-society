@@ -1,4 +1,5 @@
 import { motion } from 'framer-motion'
+import { Link } from 'react-router-dom'
 import { ArrowRight, Instagram, Sparkles } from 'lucide-react'
 import { featuredCourseContent } from '@/content/featuredCourse'
 import { SectionHeader } from '@/components/SectionHeader'
@@ -171,15 +172,34 @@ export const FeaturedCourseSection = () => {
                 </div>
 
                 {/* Ospite speciale */}
-                <div className="border border-neon-pink/60 bg-neon-pink/[0.06] p-5 md:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                  <div className="flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-4 min-w-0">
+                <div className="border border-neon-pink/60 bg-neon-pink/[0.06] p-5 md:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 md:gap-6">
+                  <div className="flex flex-col lg:flex-row lg:items-baseline gap-1.5 lg:gap-4 min-w-0">
                     <p className="font-mono text-sm text-neon-pink shrink-0">&gt; {about.guest.label}:</p>
                     <p className="text-foreground text-lg leading-snug">{about.guest.text}</p>
                   </div>
                   <div className="shrink-0">
-                    <CtaLink href={about.guest.cta.url} icon={ArrowRight} iconEnd variant="neonPink" size="sm">
-                      {about.guest.cta.label}
-                    </CtaLink>
+                    <Link
+                      to={about.guest.cta.url}
+                      className="group inline-flex w-full sm:w-auto items-stretch border border-neon-pink/80 hover:border-neon-pink bg-black text-neon-pink font-mono text-sm font-semibold shadow-[3px_3px_0_0_hsl(var(--neon-pink)/0.45)] hover:shadow-[5px_5px_0_0_hsl(var(--neon-pink)/0.45)] hover:-translate-x-0.5 hover:-translate-y-0.5 active:translate-x-[3px] active:translate-y-[3px] active:shadow-none transition-[transform,box-shadow,border-color] duration-150 motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-pink focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+                    >
+                      <span className="w-12 h-12 shrink-0 overflow-hidden bg-[#080808] border-r border-neon-pink/80 group-hover:border-neon-pink transition-colors duration-150">
+                        <img
+                          src={about.guest.avatar.src}
+                          alt=""
+                          width={48}
+                          height={48}
+                          aria-hidden="true"
+                          className="w-full h-full object-cover object-bottom scale-[1.16] origin-bottom block [image-rendering:pixelated]"
+                        />
+                      </span>
+                      <span className="flex-1 inline-flex items-center justify-center gap-2 px-4 sm:px-5 whitespace-nowrap bg-black text-neon-pink group-hover:bg-neon-pink group-hover:text-black transition-colors duration-150">
+                        <span>{about.guest.cta.label}</span>
+                        <ArrowRight
+                          aria-hidden="true"
+                          className="w-4 h-4 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none motion-reduce:transform-none"
+                        />
+                      </span>
+                    </Link>
                   </div>
                 </div>
               </div>

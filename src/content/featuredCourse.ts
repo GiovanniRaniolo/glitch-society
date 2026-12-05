@@ -4,6 +4,7 @@
 // Evento attuale (T03): pub talk one-shot del 12 dicembre 2026, testi dalla locandina.
 
 import { siteContent } from './site'
+import { sarahContent } from './sarah'
 
 // Pulsante d'azione: per ora non c'è (link RSVP in attesa, T45).
 // Quando arriva: cta = { label: 'Prenota il tuo posto', url: 'https://…' }
@@ -89,8 +90,9 @@ export const featuredCourseContent = {
       text: 'Una chiacchierata aperta anche a chi non è del settore, per capire cosa sta succedendo e come mantenere la capacità di scegliere, contestare e, quando serve, spegnere.',
     },
     guest: {
-      label: 'Ospite speciale prevista',
+      label: 'Ospite speciale',
       text: 'Un’agente AI nei panni di Sarah Connor, pronta a mettere alla prova la nostra fiducia nelle macchine.',
+      avatar: sarahContent.avatar,
       cta: {
         label: 'Parla con Sarah',
         url: '/sarah',
