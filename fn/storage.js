@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CUES_PRESET_VERSION, LEGACY_CUE_IDS, TALK_12_DEC_CUES } from "./talk-context.js";
 
@@ -14,9 +14,21 @@ function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
 }
 
+function formatRomeDate(date = new Date()) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Rome",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date);
+  } catch {
+    return date.toISOString().slice(0, 10);
+  }
+}
+
 function defaultArtifactFilename(date = new Date()) {
-  const iso = date.toISOString().slice(0, 10);
-  return `trascrizioni/sarah-live-${iso}.md`;
+  return `trascrizioni/sarah-live-${formatRomeDate(date)}.md`;
 }
 
 function defaultState() {
@@ -39,6 +51,7 @@ function defaultState() {
     },
     pendingRequest: null,
     transcript: [],
+    archivedTranscripts: [],
     cues: DEFAULT_CUES.map((c) => ({ ...c })),
     audience: [],
     publicChatEpoch: 1,
@@ -152,6 +165,7 @@ export class LiveStorage {
         settings: { ...base.settings, ...(raw.settings || {}) },
         artifactSync: { ...base.artifactSync, ...(raw.artifactSync || {}) },
         transcript: Array.isArray(raw.transcript) ? raw.transcript : [],
+        archivedTranscripts: Array.isArray(raw.archivedTranscripts) ? raw.archivedTranscripts : [],
         cues: shouldMigrateCues
           ? base.cues
           : (Array.isArray(raw.cues) && raw.cues.length > 0 ? raw.cues : base.cues),
@@ -203,14 +217,150 @@ export class LiveStorage {
     return entry;
   }
 
+  cancelScheduledArtifactSync() {
+    if (this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+  }
+
   clearTranscript() {
+    this.cancelScheduledArtifactSync();
+    const clearedCount = this.state.transcript.length;
     this.state.transcript = [];
     this.state.pendingRequest = null;
     this.state.stage.subtitle = "";
     this.state.stage.liveCaption = null;
     this.state.stage.activeSpeech = null;
-    this.state.artifactSync.dirtyCount += 1;
+    if (["speaking", "requesting_floor", "thinking"].includes(this.state.stage.status)) {
+      this.state.stage.status = "idle";
+    }
+    this.state.artifactSync.dirtyCount = 0;
     this.touch();
+    return { clearedCount };
+  }
+
+  async listExistingArtifactPaths(dir = "trascrizioni") {
+    const taken = new Set();
+    const addPath = (raw) => {
+      const clean = String(raw || "").trim().replace(/^\/+/, "").toLowerCase();
+      if (clean) taken.add(clean);
+    };
+    addPath(this.state.settings.artifactPath);
+    addPath(this.state.artifactSync.lastPath);
+    for (const item of this.state.archivedTranscripts || []) {
+      addPath(item?.path);
+    }
+    const exportDir = join(this.dataDir, "exports");
+    if (existsSync(exportDir)) {
+      try {
+        for (const name of readdirSync(exportDir)) {
+          addPath(dir ? `${dir}/${name}` : name);
+        }
+      } catch {
+        // ignore local export scan errors
+      }
+    }
+    if (this.coraApi) {
+      try {
+        const qs = new URLSearchParams();
+        if (this.state.settings.artifactFolder) {
+          qs.set("folder", this.state.settings.artifactFolder);
+        }
+        const query = qs.toString();
+        const res = await this.fetchImpl(`${this.coraApi}/files${query ? `?${query}` : ""}`, {
+          signal: AbortSignal.timeout(5000),
+        });
+        if (res.ok) {
+          const listing = await res.json().catch(() => null);
+          const files = Array.isArray(listing?.files) ? listing.files : [];
+          for (const file of files) {
+            addPath(file?.path);
+          }
+        }
+      } catch {
+        // fail open on listing errors; local & state tracking still guard against collisions
+      }
+    }
+    return taken;
+  }
+
+  async resolveNextArtifactPath(date = new Date()) {
+    const prev = String(this.state.settings.artifactPath || "").trim().replace(/^\/+/, "");
+    const slashIdx = prev.lastIndexOf("/");
+    const dir = slashIdx > 0 ? prev.slice(0, slashIdx) : "trascrizioni";
+    const taken = await this.listExistingArtifactPaths(dir);
+    const day = formatRomeDate(date);
+    const prefix = dir ? `${dir}/` : "";
+    const first = `${prefix}sarah-live-${day}.md`;
+    if (!taken.has(first.toLowerCase())) return first;
+    for (let i = 2; i < 1000; i += 1) {
+      const candidate = `${prefix}sarah-live-${day}-${i}.md`;
+      if (!taken.has(candidate.toLowerCase())) return candidate;
+    }
+    return `${prefix}sarah-live-${day}-${Date.now()}.md`;
+  }
+
+  async startNewTranscript({ date = new Date() } = {}) {
+    this.cancelScheduledArtifactSync();
+    const previousPath = this.state.settings.artifactPath || defaultArtifactFilename(date);
+    const previousSessionId = this.state.sessionId;
+    const previousCount = this.state.transcript.length;
+    let archived = null;
+
+    if (previousCount > 0) {
+      const saveRes = await this.saveTranscriptToCora();
+      if (this.coraApi && !saveRes.ok) {
+        return {
+          ok: false,
+          error: saveRes.error || "Salvataggio della trascrizione precedente su Cora fallito.",
+        };
+      }
+      archived = {
+        saved: true,
+        localOnly: Boolean(saveRes.localOnly),
+        sessionId: previousSessionId,
+        path: previousPath,
+        count: previousCount,
+        version: String(saveRes.lastVersion || ""),
+        folder: String(saveRes.lastFolder || this.state.settings.artifactFolder || (saveRes.localOnly ? "local" : "self")),
+        savedAt: Date.now(),
+      };
+    }
+
+    const nextPath = await this.resolveNextArtifactPath(date);
+    if (archived) {
+      this.state.archivedTranscripts = [...(this.state.archivedTranscripts || []), archived].slice(-20);
+    }
+
+    this.state.sessionId = uid("live");
+    this.state.startedAt = Date.now();
+    this.state.transcript = [];
+    this.state.pendingRequest = null;
+    this.state.stage.subtitle = "";
+    this.state.stage.liveCaption = null;
+    this.state.stage.activeSpeech = null;
+    if (["speaking", "requesting_floor", "thinking"].includes(this.state.stage.status)) {
+      this.state.stage.status = "idle";
+    }
+    this.state.settings.artifactPath = nextPath;
+    this.state.artifactSync = {
+      lastSavedAt: 0,
+      lastVersion: "",
+      lastFolder: this.state.artifactSync.lastFolder || this.state.settings.artifactFolder || "",
+      lastPath: "",
+      lastError: "",
+      dirtyCount: 0,
+    };
+    this.touch();
+
+    return {
+      ok: true,
+      sessionId: this.state.sessionId,
+      artifactPath: nextPath,
+      archived,
+      revision: this.state.revision,
+    };
   }
 
   setPendingRequest(request) {

@@ -3,6 +3,7 @@ import {
   Check,
   Download,
   ExternalLink,
+  FilePlus2,
   Glasses,
   MessageSquarePlus,
   Mic,
@@ -49,6 +50,8 @@ interface RegiaPanelProps {
   onAskSarah: (prompt: string, mode: 'speak' | 'blink') => void
   onAnswerAudience: (id: string, mode: 'speak' | 'blink') => void
   onSaveArtifact: () => void
+  onResetTranscript: () => void
+  onNewTranscript: () => void
   onSyncAudience: () => void
   onToggleEmbedAutoSync: () => void
   onRefreshState: () => void
@@ -78,6 +81,8 @@ export function RegiaPanel({
   onAskSarah,
   onAnswerAudience,
   onSaveArtifact,
+  onResetTranscript,
+  onNewTranscript,
   onSyncAudience,
   onToggleEmbedAutoSync,
   onRefreshState,
@@ -97,6 +102,8 @@ export function RegiaPanel({
   const [showManualBlink, setShowManualBlink] = useState(false)
   const [confirmResetCues, setConfirmResetCues] = useState(false)
   const [confirmClearAudience, setConfirmClearAudience] = useState(false)
+  const [confirmResetTranscript, setConfirmResetTranscript] = useState(false)
+  const [confirmNewTranscript, setConfirmNewTranscript] = useState(false)
 
   useEffect(() => {
     setDraftSpeech(state.pendingRequest?.speech || '')
@@ -171,6 +178,31 @@ export function RegiaPanel({
     setConfirmClearAudience(false)
     await api.clearAudience()
     onRefreshState()
+  }
+
+  const canResetTranscript =
+    state.transcript.length > 0 || Boolean(state.pendingRequest) || Boolean(state.stage.subtitle)
+
+  const handleResetTranscriptClick = () => {
+    if (!canResetTranscript || busyAction) return
+    setConfirmNewTranscript(false)
+    if (!confirmResetTranscript) {
+      setConfirmResetTranscript(true)
+      return
+    }
+    setConfirmResetTranscript(false)
+    onResetTranscript()
+  }
+
+  const handleNewTranscriptClick = () => {
+    if (busyAction) return
+    setConfirmResetTranscript(false)
+    if (state.transcript.length > 0 && !confirmNewTranscript) {
+      setConfirmNewTranscript(true)
+      return
+    }
+    setConfirmNewTranscript(false)
+    onNewTranscript()
   }
 
   const submitAudienceQuestion = async (e: FormEvent) => {
@@ -862,38 +894,89 @@ export function RegiaPanel({
 
           {/* Cora Artifact Save & Transcript Control */}
           <div className="shrink-0 border-t border-border bg-secondary/40 p-3.5 space-y-2.5 font-mono text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-neon-green font-semibold">ARTEFATTO TRASCRIZIONE CORA</span>
-              <span className="text-muted-foreground">{state.transcript.length} righe</span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-neon-green font-semibold truncate">TRASCRIZIONE · CORA</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span data-testid="transcript-count" className="text-muted-foreground tabular-nums">
+                  {state.transcript.length === 1 ? '1 riga' : `${state.transcript.length} righe`}
+                </span>
+                <button
+                  type="button"
+                  data-testid="reset-transcript"
+                  disabled={!canResetTranscript || Boolean(busyAction)}
+                  onClick={handleResetTranscriptClick}
+                  onBlur={() => setConfirmResetTranscript(false)}
+                  title="Svuota la trascrizione corrente senza archiviare né cambiare file"
+                  className={`border px-1.5 py-0.5 text-[11px] transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    confirmResetTranscript
+                      ? 'border-neon-pink text-neon-pink bg-black font-semibold'
+                      : 'border-border bg-black text-muted-foreground hover:text-neon-pink hover:border-neon-pink'
+                  }`}
+                >
+                  {confirmResetTranscript ? 'Svuota?' : 'Reset'}
+                </button>
+              </div>
             </div>
 
             <div className="bg-black border border-border p-2.5 space-y-1 text-[11px]">
-              <div className="text-foreground truncate">
+              <div data-testid="transcript-file-path" className="text-foreground truncate">
                 FILE: {state.settings.artifactPath || 'trascrizioni/sarah-live.md'}
               </div>
-              <div className="text-muted-foreground">
+              <div data-testid="transcript-sync-status" className="text-muted-foreground truncate">
                 {state.artifactSync.lastSavedAt > 0
                   ? `Ultimo salvataggio Cora: ${new Date(state.artifactSync.lastSavedAt).toLocaleTimeString('it-IT')} (${state.artifactSync.lastVersion || 'ok'})`
-                  : state.artifactSync.lastError || (capabilities.coraApi ? 'Pronto per scrivere su $CORA_API' : 'Modalità locale (/data/exports)')}
+                  : state.artifactSync.lastError ||
+                    (state.archivedTranscripts && state.archivedTranscripts.length > 0
+                      ? `Archiviata: ${state.archivedTranscripts[state.archivedTranscripts.length - 1].path} (${state.archivedTranscripts[state.archivedTranscripts.length - 1].count === 1 ? '1 riga' : `${state.archivedTranscripts[state.archivedTranscripts.length - 1].count} righe`})`
+                      : capabilities.coraApi
+                        ? 'Pronto per scrivere su $CORA_API'
+                        : 'Modalità locale (/data/exports)')}
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-2">
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  data-testid="save-transcript-artifact"
+                  disabled={Boolean(busyAction)}
+                  onClick={onSaveArtifact}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 bg-neon-green text-black font-bold py-2 px-3 disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  SALVA SU CORA
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void api.downloadTranscript((state.settings.artifactPath || 'sarah-live.md').split('/').pop())
+                  }
+                  className="inline-flex items-center gap-1.5 border border-border bg-black text-foreground hover:border-primary py-2 px-3"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  .MD
+                </button>
+              </div>
+
               <button
                 type="button"
-                onClick={onSaveArtifact}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 bg-neon-green text-black font-bold py-2 px-3"
+                data-testid="new-transcript"
+                disabled={Boolean(busyAction)}
+                onClick={handleNewTranscriptClick}
+                onBlur={() => setConfirmNewTranscript(false)}
+                title="Salva la trascrizione corrente su Cora e avvia una nuova sessione su un file separato"
+                className={`w-full inline-flex items-center justify-center gap-1.5 border py-2 px-3 font-semibold transition-colors disabled:opacity-50 ${
+                  confirmNewTranscript
+                    ? 'border-primary bg-primary text-black font-bold'
+                    : 'border-primary/70 bg-black text-primary hover:bg-primary hover:text-black'
+                }`}
               >
-                <Save className="w-3.5 h-3.5" />
-                SALVA SU CORA
-              </button>
-              <button
-                type="button"
-                onClick={() => void api.downloadTranscript()}
-                className="inline-flex items-center gap-1.5 border border-border bg-black text-foreground hover:border-primary py-2 px-3"
-              >
-                <Download className="w-3.5 h-3.5" />
-                .MD
+                <FilePlus2 className="w-3.5 h-3.5" />
+                {confirmNewTranscript
+                  ? 'CONFERMA: SALVA E NUOVA?'
+                  : state.transcript.length > 0
+                    ? 'SALVA E NUOVA TRASCRIZIONE'
+                    : 'NUOVA TRASCRIZIONE'}
               </button>
             </div>
           </div>

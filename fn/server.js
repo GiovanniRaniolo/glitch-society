@@ -516,9 +516,28 @@ export function createSarahLiveApp(options = {}) {
     }
 
     if (path === "/api/sarah-live/transcript" && method === "DELETE") {
-      await storage.saveTranscriptToCora().catch(() => {});
-      storage.clearTranscript();
-      return sendJson(res, 200, { ok: true, revision: storage.state.revision });
+      const result = storage.clearTranscript();
+      return sendJson(res, 200, {
+        ok: true,
+        clearedCount: result.clearedCount,
+        state: storage.state,
+        revision: storage.state.revision,
+      });
+    }
+
+    if (path === "/api/sarah-live/transcript/new" && method === "POST") {
+      const result = await storage.startNewTranscript();
+      if (!result.ok) {
+        return sendJson(res, 502, {
+          ok: false,
+          error: result.error || "Salvataggio della trascrizione precedente fallito.",
+          revision: storage.state.revision,
+        });
+      }
+      return sendJson(res, 200, {
+        ...result,
+        state: storage.state,
+      });
     }
 
     if (path === "/api/sarah-live/artifact/save" && method === "POST") {

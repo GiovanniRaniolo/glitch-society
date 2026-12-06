@@ -182,6 +182,18 @@ export default function App() {
           setInterimText(String(msg.text || ''))
           return
         }
+        if (msg && msg.type === 'transcript-reset') {
+          setInterimText('')
+          clearCaptionHideTimer()
+          setLocalCaption(null)
+          lastEvaluatedCountRef.current = 0
+          lastEvalAtRef.current = 0
+          playerRef.current?.stop()
+          micRef.current?.setEchoGate(false)
+          setTelemetry((prev) => ({ ...prev, speaking: false, mouthLevel: 0, rms: 0, bands: Array(12).fill(0) }))
+          fetchState()
+          return
+        }
         fetchState()
       }
       syncChannelRef.current = ch
@@ -333,6 +345,9 @@ export default function App() {
     if (micMode === 'off' && !isRegiaStandalone && !regiaOpen) return
     if (state.stage.status === 'speaking' || state.pendingRequest) return
     const roomEntries = state.transcript.filter((t) => t.role !== 'sarah').length
+    if (roomEntries < lastEvaluatedCountRef.current) {
+      lastEvaluatedCountRef.current = roomEntries
+    }
     const now = Date.now()
     if (roomEntries >= lastEvaluatedCountRef.current + 2 && now - lastEvalAtRef.current > 18000) {
       lastEvaluatedCountRef.current = roomEntries
@@ -599,6 +614,75 @@ export default function App() {
     }
   }, [fetchState, notifyPeers])
 
+  const handleResetTranscript = useCallback(async () => {
+    setBusyAction('Reset trascrizione in corso...')
+    setNotice('')
+    try {
+      const res = await api.clearTranscript()
+      playerRef.current?.stop()
+      micRef.current?.setEchoGate(false)
+      clearCaptionHideTimer()
+      setInterimText('')
+      setLocalCaption(null)
+      lastEvaluatedCountRef.current = 0
+      lastEvalAtRef.current = 0
+      setTelemetry((prev) => ({ ...prev, speaking: false, mouthLevel: 0, rms: 0, bands: Array(12).fill(0) }))
+      try {
+        syncChannelRef.current?.postMessage({ type: 'transcript-reset', at: Date.now() })
+      } catch {
+        // ignore
+      }
+      setState(res.state)
+      setNotice(
+        res.clearedCount > 0
+          ? `Trascrizione corrente azzerata (${res.clearedCount === 1 ? '1 riga rimossa' : `${res.clearedCount} righe rimosse`}).`
+          : 'Trascrizione corrente già vuota.'
+      )
+      await fetchState()
+      notifyPeers()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Errore reset trascrizione.')
+    } finally {
+      setBusyAction('')
+    }
+  }, [fetchState, notifyPeers, clearCaptionHideTimer])
+
+  const handleNewTranscript = useCallback(async () => {
+    setBusyAction('Archiviazione e avvio nuova trascrizione...')
+    setNotice('')
+    try {
+      const res = await api.startNewTranscript()
+      playerRef.current?.stop()
+      micRef.current?.setEchoGate(false)
+      clearCaptionHideTimer()
+      setInterimText('')
+      setLocalCaption(null)
+      lastEvaluatedCountRef.current = 0
+      lastEvalAtRef.current = 0
+      setTelemetry((prev) => ({ ...prev, speaking: false, mouthLevel: 0, rms: 0, bands: Array(12).fill(0) }))
+      try {
+        syncChannelRef.current?.postMessage({ type: 'transcript-reset', at: Date.now() })
+      } catch {
+        // ignore
+      }
+      setState(res.state)
+      if (res.archived?.saved) {
+        const archivedLabel = res.archived.localOnly
+          ? `${res.archived.path} (locale)`
+          : `${res.archived.path}${res.archived.version ? ` · ${res.archived.version}` : ''}`
+        setNotice(`Archiviata (${res.archived.count === 1 ? '1 riga' : `${res.archived.count} righe`}) in ${archivedLabel} → nuova: ${res.artifactPath}`)
+      } else {
+        setNotice(`Nuova trascrizione avviata: ${res.artifactPath}`)
+      }
+      await fetchState()
+      notifyPeers()
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Errore avvio nuova trascrizione.')
+    } finally {
+      setBusyAction('')
+    }
+  }, [fetchState, notifyPeers, clearCaptionHideTimer])
+
   const handleSyncAudience = useCallback(async () => {
     setBusyAction('Sincronizzazione domande /sarah...')
     try {
@@ -749,6 +833,8 @@ export default function App() {
         onAskSarah={handleAskSarah}
         onAnswerAudience={handleAnswerAudience}
         onSaveArtifact={handleSaveArtifact}
+        onResetTranscript={handleResetTranscript}
+        onNewTranscript={handleNewTranscript}
         onSyncAudience={handleSyncAudience}
         onToggleEmbedAutoSync={handleToggleEmbedAutoSync}
         onRefreshState={fetchState}
@@ -803,6 +889,8 @@ export default function App() {
             onAskSarah={handleAskSarah}
             onAnswerAudience={handleAnswerAudience}
             onSaveArtifact={handleSaveArtifact}
+        onResetTranscript={handleResetTranscript}
+        onNewTranscript={handleNewTranscript}
             onSyncAudience={handleSyncAudience}
             onToggleEmbedAutoSync={handleToggleEmbedAutoSync}
             onRefreshState={fetchState}

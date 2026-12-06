@@ -75,6 +75,17 @@ export interface ArtifactSyncState {
   dirtyCount: number
 }
 
+export interface ArchivedTranscript {
+  saved: boolean
+  localOnly?: boolean
+  sessionId: string
+  path: string
+  count: number
+  version: string
+  folder: string
+  savedAt: number
+}
+
 export interface LiveCaption {
   role: 'sarah' | 'room'
   speaker: string
@@ -102,6 +113,7 @@ export interface LiveSessionState {
   stage: LiveStageState
   pendingRequest: PendingRequest | null
   transcript: TranscriptEntry[]
+  archivedTranscripts?: ArchivedTranscript[]
   cues: CueItem[]
   audience: AudienceQuestion[]
   settings: LiveSettings

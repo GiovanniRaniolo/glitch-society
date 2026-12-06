@@ -1217,3 +1217,201 @@ test("cue count reset (single & all), audience full clear with chatEpoch/embedCl
   assert.equal(syncNew.audience.length, 1);
   assert.equal(syncNew.audience[0].name, "Elena");
 });
+
+test("sarah-live transcript reset and save-and-new session rotation (collision-free + Cora failure safety)", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-transcript-reset-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+
+  const savedFiles = new Map();
+  let failCoraPut = false;
+  let putCount = 0;
+
+  const coraMock = await startMockServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/files" && req.method === "GET") {
+      const files = [...savedFiles.keys()].map((p) => ({ path: p }));
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ files }));
+    }
+    if (url.pathname === "/file" && req.method === "PUT") {
+      if (failCoraPut) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        return res.end(JSON.stringify({ error: "Cora storage temporarily unavailable" }));
+      }
+      const body = await readBody(req);
+      const filePath = url.searchParams.get("path") || "";
+      putCount += 1;
+      savedFiles.set(filePath, body.toString("utf8"));
+      res.writeHead(201, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ published: true, folder: "progetti/glitch-society/sito", path: filePath, version: `v_${putCount}` }));
+    }
+    res.writeHead(404);
+    res.end("{}");
+  });
+  t.after(() => coraMock.close());
+
+  const app = createSarahLiveApp({
+    dataDir,
+    password: "secret",
+    coraApi: coraMock.url,
+    enablePoller: false,
+  });
+  const baseUrl = await new Promise((resolve) => {
+    app.server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${app.server.address().port}`));
+  });
+  t.after(() => app.close());
+
+  const login = await fetch(`${baseUrl}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: "https://glitchsociety.dev" },
+    body: JSON.stringify({ password: "secret" }),
+  });
+  assert.equal(login.status, 200);
+  const { token } = await login.json();
+  const authHeaders = {
+    "Content-Type": "application/json",
+    Origin: "https://glitchsociety.dev",
+    Authorization: `Bearer ${token}`,
+  };
+
+  // Seed legacy path (simulating an earlier day) + transcript lines + pending request
+  await fetch(`${baseUrl}/api/sarah-live/settings`, {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ artifactPath: "trascrizioni/sarah-live-2026-12-04.md" }),
+  });
+  await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ speaker: "Speaker 1", role: "room", text: "Prima battuta di prova." }),
+  });
+  await fetch(`${baseUrl}/api/sarah-live/request/trigger`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ teaser: "Test blink", speech: "Risposta pronta." }),
+  });
+
+  const beforeReset = await (await fetch(`${baseUrl}/api/sarah-live/state`, { headers: authHeaders })).json();
+  assert.equal(beforeReset.state.transcript.length, 1);
+  assert.equal(beforeReset.state.stage.status, "requesting_floor");
+  const initialSessionId = beforeReset.state.sessionId;
+  const putsBeforeReset = putCount;
+
+  // 1. DELETE /api/sarah-live/transcript resets current transcript without archiving/overwriting Cora
+  const delRes = await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "DELETE",
+    headers: authHeaders,
+  });
+  assert.equal(delRes.status, 200);
+  assert.equal(delRes.headers.get("access-control-allow-origin"), "https://glitchsociety.dev");
+  const delBody = await delRes.json();
+  assert.equal(delBody.ok, true);
+  assert.equal(delBody.clearedCount, 1);
+  assert.equal(delBody.state.transcript.length, 0);
+  assert.equal(delBody.state.pendingRequest, null);
+  assert.equal(delBody.state.stage.status, "idle");
+  assert.equal(delBody.state.sessionId, initialSessionId);
+  assert.equal(delBody.state.settings.artifactPath, "trascrizioni/sarah-live-2026-12-04.md");
+  assert.equal(putCount, putsBeforeReset);
+
+  // Preserve listening status when resetting while mic is active
+  await fetch(`${baseUrl}/api/sarah-live/stage`, {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ status: "listening" }),
+  });
+  await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ speaker: "Sebastiano", role: "room", text: "Battuta da archiviare sul vecchio file." }),
+  });
+  await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ speaker: "Sarah Connor", role: "sarah", text: "Risposta da conservare in archivio." }),
+  });
+
+  // 2. Failure safety: if $CORA_API fails during save-and-new, abort with 502 and keep all lines intact
+  failCoraPut = true;
+  const failedNew = await fetch(`${baseUrl}/api/sarah-live/transcript/new`, {
+    method: "POST",
+    headers: authHeaders,
+  });
+  assert.equal(failedNew.status, 502);
+  const failedBody = await failedNew.json();
+  assert.equal(failedBody.ok, false);
+  const afterFailure = await (await fetch(`${baseUrl}/api/sarah-live/state`, { headers: authHeaders })).json();
+  assert.equal(afterFailure.state.transcript.length, 2);
+  assert.equal(afterFailure.state.sessionId, initialSessionId);
+  assert.equal(afterFailure.state.settings.artifactPath, "trascrizioni/sarah-live-2026-12-04.md");
+  failCoraPut = false;
+
+  // 3. Save previous transcript and start a brand-new session
+  const new1Res = await fetch(`${baseUrl}/api/sarah-live/transcript/new`, {
+    method: "POST",
+    headers: authHeaders,
+  });
+  assert.equal(new1Res.status, 200);
+  assert.equal(new1Res.headers.get("access-control-allow-origin"), "https://glitchsociety.dev");
+  const new1 = await new1Res.json();
+  assert.equal(new1.ok, true);
+  assert.notEqual(new1.sessionId, initialSessionId);
+  assert.equal(new1.archived.saved, true);
+  assert.equal(new1.archived.count, 2);
+  assert.equal(new1.archived.path, "trascrizioni/sarah-live-2026-12-04.md");
+  assert.equal(new1.state.transcript.length, 0);
+  assert.equal(new1.state.stage.status, "listening");
+  assert.notEqual(new1.artifactPath, "trascrizioni/sarah-live-2026-12-04.md");
+  assert.match(new1.artifactPath, /^trascrizioni\/sarah-live-\d{4}-\d{2}-\d{2}\.md$/);
+
+  // Archived files (.md and .json) contain the original transcript
+  const archivedMd = savedFiles.get("trascrizioni/sarah-live-2026-12-04.md") || "";
+  const archivedJson = savedFiles.get("trascrizioni/sarah-live-2026-12-04.json") || "";
+  assert.match(archivedMd, /Battuta da archiviare sul vecchio file/);
+  assert.match(archivedMd, /Risposta da conservare in archivio/);
+  assert.match(archivedJson, /Battuta da archiviare sul vecchio file/);
+
+  // 4. Write new lines in session 2 and save -> writes ONLY to new file, never overwrites archived Dec 4 file
+  await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: authHeaders,
+    body: JSON.stringify({ speaker: "Palco", role: "room", text: "Seconda sessione pulita." }),
+  });
+  const save2 = await (await fetch(`${baseUrl}/api/sarah-live/artifact/save`, { method: "POST", headers: authHeaders })).json();
+  assert.equal(save2.ok, true);
+  assert.equal(save2.lastPath, new1.artifactPath);
+  assert.match(savedFiles.get(new1.artifactPath) || "", /Seconda sessione pulita/);
+  assert.doesNotMatch(savedFiles.get("trascrizioni/sarah-live-2026-12-04.md") || "", /Seconda sessione pulita/);
+
+  // 5. Another save-and-new on the same day allocates a collision-free -2 suffix (and skips pre-existing files in Cora)
+  const dayBase = new1.artifactPath.replace(/\.md$/, "");
+  savedFiles.set(`${dayBase}-2.md`, "# Already existing on Cora");
+  const new2 = await (await fetch(`${baseUrl}/api/sarah-live/transcript/new`, { method: "POST", headers: authHeaders })).json();
+  assert.equal(new2.ok, true);
+  assert.equal(new2.archived.path, new1.artifactPath);
+  assert.equal(new2.artifactPath, `${dayBase}-3.md`);
+  assert.equal(new2.state.archivedTranscripts.length, 2);
+
+  // 6. Starting new transcript when already empty rotates path without writing an empty file to Cora
+  const putsBeforeEmptyNew = putCount;
+  const new3 = await (await fetch(`${baseUrl}/api/sarah-live/transcript/new`, { method: "POST", headers: authHeaders })).json();
+  assert.equal(new3.ok, true);
+  assert.equal(new3.archived, null);
+  assert.equal(new3.artifactPath, `${dayBase}-4.md`);
+  assert.equal(putCount, putsBeforeEmptyNew);
+
+  // 7. State (new artifactPath + archivedTranscripts + empty transcript) persists across server restart
+  await app.close();
+  const appReopened = createSarahLiveApp({ dataDir, password: "secret", coraApi: coraMock.url, enablePoller: false });
+  const urlReopened = await new Promise((resolve) => {
+    appReopened.server.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${appReopened.server.address().port}`));
+  });
+  t.after(() => appReopened.close());
+
+  const persisted = await (await fetch(`${urlReopened}/api/sarah-live/state`, {
+    headers: { "X-Sarah-Password": "secret" },
+  })).json();
+  assert.equal(persisted.state.transcript.length, 0);
+  assert.equal(persisted.state.settings.artifactPath, `${dayBase}-4.md`);
+  assert.equal(persisted.state.archivedTranscripts.length, 2);
+});

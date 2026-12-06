@@ -1,5 +1,6 @@
 import type {
   ActiveSpeech,
+  ArchivedTranscript,
   AudienceQuestion,
   Capabilities,
   CueItem,
@@ -134,7 +135,21 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  clearTranscript: () => reqJson<{ ok: boolean; revision: number }>('/transcript', { method: 'DELETE' }),
+  clearTranscript: () =>
+    reqJson<{ ok: boolean; clearedCount: number; state: LiveSessionState; revision: number }>('/transcript', {
+      method: 'DELETE',
+    }),
+  startNewTranscript: () =>
+    reqJson<{
+      ok: boolean
+      sessionId: string
+      artifactPath: string
+      archived: ArchivedTranscript | null
+      state: LiveSessionState
+      revision: number
+    }>('/transcript/new', {
+      method: 'POST',
+    }),
 
   saveArtifact: () =>
     reqJson<{ ok: boolean; localOnly?: boolean; lastVersion?: string; lastPath?: string; lastFolder?: string; error?: string }>(
@@ -142,7 +157,7 @@ export const api = {
       { method: 'POST' }
     ),
   exportUrl: () => `${BASE}/artifact/export`,
-  downloadTranscript: async () => {
+  downloadTranscript: async (filename?: string) => {
     const res = await fetch(`${BASE}/artifact/export`, {
       credentials: CREDENTIALS,
       headers: authHeaders(),
@@ -152,7 +167,7 @@ export const api = {
     const href = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = href
-    a.download = 'sarah-live.md'
+    a.download = (filename && filename.trim()) || 'sarah-live.md'
     document.body.appendChild(a)
     a.click()
     a.remove()
