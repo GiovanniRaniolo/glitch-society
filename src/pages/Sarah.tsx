@@ -308,7 +308,7 @@ const Sarah = () => {
                     />
                   ) : (
                     <iframe
-                      src={t.embedUrl}
+                      src={t.embedIframeUrl}
                       title={t.terminal.iframeTitle}
                       loading="eager"
                       allow="clipboard-write"

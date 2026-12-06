@@ -56,6 +56,7 @@ export const sarahContent = {
   },
 
   embedUrl: 'https://notseb.usecora.space/embed/e2jyuVd9GHKM4fxwi6fBXQ5F',
+  embedIframeUrl: 'https://notseb.usecora.space/embed/e2jyuVd9GHKM4fxwi6fBXQ5F?header=0',
 
   eventCard: {
     title: 'Terminator è già qui. Ma è noioso.',
