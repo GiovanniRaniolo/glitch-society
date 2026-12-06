@@ -4,7 +4,8 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { SarahMemoryBank } from "../fn/sarah-memories.js";
+import { SarahBrain } from "../fn/brain.js";
+import { SarahMemoryBank, buildSarahStageSystemPrompt } from "../fn/sarah-memories.js";
 import { createSarahLiveApp } from "../fn/server.js";
 
 function startMockServer(handler) {
@@ -1414,4 +1415,56 @@ test("sarah-live transcript reset and save-and-new session rotation (collision-f
   assert.equal(persisted.state.transcript.length, 0);
   assert.equal(persisted.state.settings.artifactPath, `${dayBase}-4.md`);
   assert.equal(persisted.state.archivedTranscripts.length, 2);
+});
+
+test("sarah-live brain enforces concise, direct stage prompts and bounded max_tokens", async () => {
+  const calls = [];
+  const mockFetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    const isJson = body.response_format?.type === "json_object";
+    const content = isJson
+      ? JSON.stringify({
+          wantsToSpeak: true,
+          urgency: "high",
+          triggerSource: "debate",
+          audienceId: null,
+          teaser: "Delega cieca",
+          reason: "Spunto sul controllo",
+          speech: "Se non sai dov'è la spina, non stai usando la macchina: la stai subendo.",
+        })
+      : "No. Vi uccidete da soli delegando tutto.";
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content } }] }),
+    };
+  };
+
+  const bank = new SarahMemoryBank();
+  const brain = new SarahBrain({
+    apiKey: "test-key",
+    baseUrl: "https://api.martllm.com/v1",
+    model: "deepseek/deepseek-v4.1-flash",
+    memoryBank: bank,
+    fetchImpl: mockFetch,
+  });
+
+  const systemPrompt = buildSarahStageSystemPrompt(bank.selectContext("delega AI"));
+  assert.match(systemPrompt, /1-2 frasi/i);
+  assert.match(systemPrompt, /10-35 parole/i);
+  assert.match(systemPrompt, /8-18 parole/i);
+
+  const reply = await brain.generateReply({ prompt: "ciao enza!", speaker: "Regia", transcript: [] });
+  assert.equal(reply, "No. Vi uccidete da soli delegando tutto.");
+  assert.equal(calls[0].max_tokens, 260);
+  assert.match(calls[0].messages[1].content, /1-2 frasi secche e dirette/i);
+
+  const evalRes = await brain.evaluateIntervention({
+    transcript: [{ speaker: "Relatore", text: "Tutti incollano dati sul cloud." }],
+    force: true,
+  });
+  assert.equal(evalRes.wantsToSpeak, true);
+  assert.equal(calls[1].max_tokens, 1000);
+  assert.match(calls[1].messages[1].content, /1-2 frasi secche e dirette/i);
 });

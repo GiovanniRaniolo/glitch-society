@@ -121,10 +121,10 @@ export class SarahBrain {
       prevText,
       "",
       "Rispondi SOLO con un oggetto JSON valido con questi campi:",
-      '{"wantsToSpeak": boolean, "urgency": "high"|"medium", "triggerSource": "debate"|"audience", "audienceId": string|null, "teaser": "max 10 parole per il blink sullo schermo", "reason": "motivo sintetico per la regia", "speech": "2-4 frasi parlate in italiano naturale, zero markdown, pronte per Soniox TTS"}',
+      '{"wantsToSpeak": boolean, "urgency": "high"|"medium", "triggerSource": "debate"|"audience", "audienceId": string|null, "teaser": "max 8 parole per il blink sullo schermo", "reason": "motivo sintetico per la regia", "speech": "1-2 frasi secche e dirette (10-35 parole) in italiano parlato, zero preamboli, zero markdown, pronte per Soniox TTS"}',
     ].join("\n");
 
-    const raw = await this.chatCompletion({ system, user, temperature: 0.72, maxTokens: 1200, jsonMode: true });
+    const raw = await this.chatCompletion({ system, user, temperature: 0.7, maxTokens: 1000, jsonMode: true });
     const parsed = extractJsonObject(raw);
     if (!parsed) throw new BrainError("Impossibile leggere la decisione JSON di Sarah.", 502);
 
@@ -174,13 +174,13 @@ export class SarahBrain {
     if (prompt) {
       parts.push(`## Richiesta diretta da ${speaker}\n${prompt}`);
     }
-    parts.push("Rispondi ad alta voce al microfono del pub in 2-4 frasi incisive, italiano parlato naturale, zero Markdown o simboli.");
+    parts.push("Rispondi subito al microfono in 1-2 frasi secche e dirette (max 35 parole; 1 sola frase corta da 8-18 parole se è un saluto o una battuta). Vai dritta al punto, zero preamboli, zero prediche, italiano parlato naturale, zero Markdown o simboli.");
 
     const raw = await this.chatCompletion({
       system,
       user: parts.join("\n\n"),
-      temperature: 0.78,
-      maxTokens: 800,
+      temperature: 0.72,
+      maxTokens: 260,
       jsonMode: false,
     });
     const speech = cleanForSpeech(raw);
