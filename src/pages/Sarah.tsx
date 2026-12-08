@@ -26,6 +26,7 @@ type SarahChannelMode = 'loading' | 'embed' | 'stage-only'
 const Sarah = () => {
   const apiOrigin = resolveApiOrigin()
   const [channelMode, setChannelMode] = useState<SarahChannelMode>('loading')
+  const [embedFrameLoaded, setEmbedFrameLoaded] = useState(false)
   const [chatEpoch, setChatEpoch] = useState<number>(1)
   const [draftPrompt, setDraftPrompt] = useState<{ id: number; text: string } | null>(null)
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
@@ -109,6 +110,12 @@ const Sarah = () => {
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [mobileChatOpen, isDesktop])
+
+  useEffect(() => {
+    if (channelMode !== 'embed') {
+      setEmbedFrameLoaded(false)
+    }
+  }, [channelMode])
 
   const openMobileChat = () => {
     setHasOpenedMobileChat(true)
@@ -288,12 +295,23 @@ const Sarah = () => {
 
                   {channelMode === 'loading' ? (
                     <div
+                      role="status"
+                      aria-live="polite"
                       className={
                         isDesktop
-                          ? 'w-full min-h-[600px] h-[72vh] max-h-[820px] bg-[#080808]'
-                          : 'w-full flex-1 min-h-0 bg-[#080808]'
+                          ? 'w-full min-h-[600px] h-[72vh] max-h-[820px] bg-[#080808] flex flex-col items-center justify-center gap-3 px-6 text-center'
+                          : 'w-full flex-1 min-h-0 bg-[#080808] flex flex-col items-center justify-center gap-3 px-6 text-center'
                       }
-                    />
+                    >
+                      <span className="inline-flex items-center gap-1.5" aria-hidden="true">
+                        <span className="w-2 h-2 bg-primary animate-pulse motion-reduce:animate-none" />
+                        <span className="w-2 h-2 bg-primary animate-pulse [animation-delay:180ms] motion-reduce:animate-none" />
+                        <span className="w-2 h-2 bg-primary animate-pulse [animation-delay:360ms] motion-reduce:animate-none" />
+                      </span>
+                      <span className="font-mono text-sm text-muted-foreground">
+                        {t.terminal.loadingLabel}
+                      </span>
+                    </div>
                   ) : isStageOnly ? (
                     <SarahLiveQueueChat
                       apiOrigin={apiOrigin}
@@ -307,17 +325,43 @@ const Sarah = () => {
                       }
                     />
                   ) : (
-                    <iframe
-                      src={t.embedIframeUrl}
-                      title={t.terminal.iframeTitle}
-                      loading="eager"
-                      allow="clipboard-write"
+                    <div
                       className={
                         isDesktop
-                          ? 'w-full min-h-[600px] h-[72vh] max-h-[820px] block border-0 bg-[#080808]'
-                          : 'w-full flex-1 min-h-0 block border-0 bg-[#080808]'
+                          ? 'relative w-full min-h-[600px] h-[72vh] max-h-[820px] bg-[#080808]'
+                          : 'relative w-full flex-1 min-h-0 flex flex-col bg-[#080808]'
                       }
-                    />
+                    >
+                      {!embedFrameLoaded && (
+                        <div
+                          role="status"
+                          aria-live="polite"
+                          className="absolute inset-0 z-10 bg-[#080808] flex flex-col items-center justify-center gap-3 px-6 text-center"
+                        >
+                          <span className="inline-flex items-center gap-1.5" aria-hidden="true">
+                            <span className="w-2 h-2 bg-primary animate-pulse motion-reduce:animate-none" />
+                            <span className="w-2 h-2 bg-primary animate-pulse [animation-delay:180ms] motion-reduce:animate-none" />
+                            <span className="w-2 h-2 bg-primary animate-pulse [animation-delay:360ms] motion-reduce:animate-none" />
+                          </span>
+                          <span className="font-mono text-sm text-muted-foreground">
+                            {t.terminal.loadingLabel}
+                          </span>
+                        </div>
+                      )}
+                      <iframe
+                        src={t.embedIframeUrl}
+                        title={t.terminal.iframeTitle}
+                        loading="eager"
+                        allow="clipboard-write"
+                        onLoad={() => setEmbedFrameLoaded(true)}
+                        onError={() => setEmbedFrameLoaded(true)}
+                        className={
+                          isDesktop
+                            ? 'w-full h-full block border-0 bg-[#080808]'
+                            : 'w-full flex-1 min-h-0 block border-0 bg-[#080808]'
+                        }
+                      />
+                    </div>
                   )}
                 </div>
               </section>

@@ -30,6 +30,7 @@ export const sarahContent = {
     openExternalLabel: 'Apri a schermo intero',
     iframeTitle: 'Chat pubblica con Sarah Connor',
     liveRegionLabel: 'Canale domande live per Sarah Connor sul palco',
+    loadingLabel: 'Caricamento della chat…',
   },
 
   mobileChat: {
