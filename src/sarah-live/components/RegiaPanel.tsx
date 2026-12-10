@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
+  Ban,
   Check,
   Download,
   ExternalLink,
@@ -49,6 +50,7 @@ interface RegiaPanelProps {
   onSpeakCue: (id: string) => void
   onAskSarah: (prompt: string, mode: 'speak' | 'blink') => void
   onAnswerAudience: (id: string, mode: 'speak' | 'blink') => void
+  onBanAudienceUser: (id: string) => void
   onSaveArtifact: () => void
   onResetTranscript: () => void
   onNewTranscript: () => void
@@ -80,6 +82,7 @@ export function RegiaPanel({
   onSpeakCue,
   onAskSarah,
   onAnswerAudience,
+  onBanAudienceUser,
   onSaveArtifact,
   onResetTranscript,
   onNewTranscript,
@@ -104,6 +107,19 @@ export function RegiaPanel({
   const [confirmClearAudience, setConfirmClearAudience] = useState(false)
   const [confirmResetTranscript, setConfirmResetTranscript] = useState(false)
   const [confirmNewTranscript, setConfirmNewTranscript] = useState(false)
+  const [confirmBanId, setConfirmBanId] = useState<string | null>(null)
+  const [showBannedList, setShowBannedList] = useState(false)
+  const bannedUsers = state.bannedUsers || []
+
+  const handleBanClick = (id: string) => {
+    if (confirmBanId !== id) {
+      setConfirmBanId(id)
+      return
+    }
+    setConfirmBanId(null)
+    setShowBannedList(true)
+    onBanAudienceUser(id)
+  }
 
   useEffect(() => {
     setDraftSpeech(state.pendingRequest?.speech || '')
@@ -805,6 +821,53 @@ export function RegiaPanel({
               </div>
             )}
 
+            <div
+              data-testid="regia-banned-bar"
+              className="shrink-0 px-3.5 py-2 bg-black/90 border-b border-border font-mono text-[11px] space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className={`inline-flex items-center gap-1.5 ${bannedUsers.length > 0 ? 'text-neon-pink font-semibold' : 'text-muted-foreground'}`}>
+                  <Ban className="w-3 h-3 shrink-0" />
+                  <span>
+                    {bannedUsers.length === 1
+                      ? '1 utente bannato (definitivo)'
+                      : `${bannedUsers.length} utenti bannati${bannedUsers.length > 0 ? ' (definitivi)' : ''}`}
+                  </span>
+                </span>
+                {bannedUsers.length > 0 && (
+                  <button
+                    type="button"
+                    data-testid="toggle-banned-list"
+                    onClick={() => setShowBannedList((v) => !v)}
+                    className="border border-border bg-black px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground hover:border-neon-pink"
+                  >
+                    {showBannedList ? 'Nascondi' : 'Mostra'}
+                  </button>
+                )}
+              </div>
+
+              {showBannedList && bannedUsers.length > 0 && (
+                <ul
+                  data-testid="regia-banned-list"
+                  className="max-h-28 overflow-y-auto space-y-1 border-t border-dashed border-border pt-2"
+                >
+                  {bannedUsers.map((entry) => (
+                    <li
+                      key={entry.id}
+                      data-testid="regia-banned-entry"
+                      className="flex items-center justify-between gap-2 bg-[#0F0F0F] border border-neon-pink/35 px-2 py-1"
+                    >
+                      <span className="truncate text-foreground font-semibold">{entry.name}</span>
+                      <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">
+                        {new Date(entry.bannedAt).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <span className="shrink-0 text-[10px] text-neon-pink font-semibold">Definitivo</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
             <div className="p-3.5 space-y-3 flex-1 min-h-0 overflow-y-auto">
               <form onSubmit={submitAudienceQuestion} className="space-y-2 border-b border-border pb-3">
                 <div className="flex gap-2">
@@ -879,13 +942,33 @@ export function RegiaPanel({
                       >
                         Blink
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => api.updateAudienceStatus(q.id, 'dismissed').then(onRefreshState)}
-                        className="ml-auto text-muted-foreground hover:text-foreground px-1"
-                      >
-                        ×
-                      </button>
+                      <div className="ml-auto inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          data-testid={`ban-audience-${q.id}`}
+                          disabled={Boolean(busyAction)}
+                          onClick={() => handleBanClick(q.id)}
+                          onBlur={() => setConfirmBanId((curr) => (curr === q.id ? null : curr))}
+                          title={`Banna definitivamente ${q.name} dalla chat live`}
+                          className={`inline-flex items-center gap-1 border px-1.5 py-1 transition-colors disabled:opacity-50 ${
+                            confirmBanId === q.id
+                              ? 'border-neon-pink bg-neon-pink text-black font-bold'
+                              : 'border-border text-muted-foreground hover:border-neon-pink hover:text-neon-pink'
+                          }`}
+                        >
+                          <Ban className="w-3 h-3" />
+                          <span>{confirmBanId === q.id ? 'Conferma ban?' : 'Banna'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => api.updateAudienceStatus(q.id, 'dismissed').then(onRefreshState)}
+                          title="Archivia solo questa domanda"
+                          aria-label="Archivia domanda"
+                          className="text-muted-foreground hover:text-foreground px-1 py-1"
+                        >
+                          ×
+                        </button>
+                      </div>
                     </div>
                   </div>
                 ))}

@@ -2,6 +2,7 @@ import type {
   ActiveSpeech,
   ArchivedTranscript,
   AudienceQuestion,
+  BannedAudienceUser,
   Capabilities,
   CueItem,
   LiveSessionState,
@@ -281,6 +282,18 @@ export const api = {
     ),
   clearAudience: () =>
     reqJson<{ ok: boolean; audience: AudienceQuestion[]; publicChatEpoch: number; revision: number }>('/audience/clear', {
+      method: 'POST',
+    }),
+  banAudienceUser: (id: string) =>
+    reqJson<{
+      ok: boolean
+      ban: BannedAudienceUser
+      alreadyBanned: boolean
+      removedCount: number
+      audience: AudienceQuestion[]
+      bannedUsers: BannedAudienceUser[]
+      revision: number
+    }>(`/audience/${encodeURIComponent(id)}/ban`, {
       method: 'POST',
     }),
 }

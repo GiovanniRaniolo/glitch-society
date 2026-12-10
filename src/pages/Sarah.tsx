@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowUpRight,
+  Ban,
   Calendar,
   Check,
   Copy,
@@ -17,6 +18,11 @@ import { PageMeta } from '@/components/PageMeta'
 import { SarahLiveQueueChat } from '@/components/SarahLiveQueueChat'
 import { sarahContent as t } from '@/content/sarah'
 import { resolveApiOrigin } from '@/sarah-live/lib/api'
+import {
+  getOrCreateSarahVisitorId,
+  isSarahVisitorLocallyBanned,
+  markSarahVisitorLocallyBanned,
+} from '@/lib/sarahVisitor'
 
 const DESKTOP_MEDIA_QUERY = '(min-width: 1024px)'
 const PUBLIC_STATUS_POLL_MS = 10_000
@@ -28,6 +34,8 @@ const Sarah = () => {
   const [channelMode, setChannelMode] = useState<SarahChannelMode>('loading')
   const [embedFrameLoaded, setEmbedFrameLoaded] = useState(false)
   const [chatEpoch, setChatEpoch] = useState<number>(1)
+  const [visitorId] = useState<string>(() => getOrCreateSarahVisitorId())
+  const [banned, setBanned] = useState<boolean>(() => isSarahVisitorLocallyBanned())
   const [draftPrompt, setDraftPrompt] = useState<{ id: number; text: string } | null>(null)
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
@@ -42,16 +50,26 @@ const Sarah = () => {
     let active = true
     const checkStatus = async () => {
       try {
-        const res = await fetch(`${apiOrigin}/api/sarah-live/public/status`, {
+        const qs = visitorId ? `?visitorId=${encodeURIComponent(visitorId)}` : ''
+        const res = await fetch(`${apiOrigin}/api/sarah-live/public/status${qs}`, {
           cache: 'no-store',
           signal: AbortSignal.timeout(4000),
         })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        const data = (await res.json()) as { liveStageOnly?: boolean; chatEpoch?: number }
+        const data = (await res.json()) as {
+          liveStageOnly?: boolean
+          chatEpoch?: number
+          banned?: boolean
+          bannedAt?: number
+        }
         if (active) {
           setChannelMode(data.liveStageOnly ? 'stage-only' : 'embed')
           if (typeof data.chatEpoch === 'number' && data.chatEpoch > 0) {
             setChatEpoch(data.chatEpoch)
+          }
+          if (data.banned) {
+            markSarahVisitorLocallyBanned(data.bannedAt)
+            setBanned(true)
           }
         }
       } catch {
@@ -61,18 +79,28 @@ const Sarah = () => {
       }
     }
 
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void checkStatus()
+      }
+    }
+
     void checkStatus()
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void checkStatus()
       }
     }, PUBLIC_STATUS_POLL_MS)
+    window.addEventListener('focus', onVisibilityOrFocus)
+    document.addEventListener('visibilitychange', onVisibilityOrFocus)
 
     return () => {
       active = false
       window.clearInterval(timer)
+      window.removeEventListener('focus', onVisibilityOrFocus)
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus)
     }
-  }, [apiOrigin])
+  }, [apiOrigin, visitorId])
 
   useEffect(() => {
     const mq = window.matchMedia(DESKTOP_MEDIA_QUERY)
@@ -142,6 +170,7 @@ const Sarah = () => {
   }
 
   const applyPromptToStageQueue = (text: string) => {
+    if (banned) return
     setDraftPrompt({ id: Date.now(), text })
     if (!isDesktop) {
       openMobileChat()
@@ -191,17 +220,33 @@ const Sarah = () => {
               </p>
 
               <div className="mt-6 lg:hidden">
-                <button
-                  ref={openChatBtnRef}
-                  type="button"
-                  onClick={openMobileChat}
-                  aria-haspopup="dialog"
-                  aria-expanded={mobileChatOpen}
-                  className="btn-hard w-full sm:w-auto sm:min-w-[260px] inline-flex items-center justify-center gap-2.5 bg-primary text-black border border-primary px-6 py-3.5 font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                >
-                  <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{isStageOnly ? t.mobileChat.liveOpenLabel : t.mobileChat.openLabel}</span>
-                </button>
+                {isStageOnly && banned ? (
+                  <div
+                    data-testid="mobile-stage-banned"
+                    role="alert"
+                    className="border border-neon-pink bg-[#0D0D0D] p-4 space-y-1.5"
+                  >
+                    <p className="inline-flex items-center gap-2 font-mono text-xs font-bold text-neon-pink">
+                      <Ban className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>{t.stageQueue.bannedTitle}</span>
+                    </p>
+                    <p className="font-sans text-sm font-semibold text-foreground leading-snug">
+                      {t.stageQueue.bannedBody}
+                    </p>
+                  </div>
+                ) : (
+                  <button
+                    ref={openChatBtnRef}
+                    type="button"
+                    onClick={openMobileChat}
+                    aria-haspopup="dialog"
+                    aria-expanded={mobileChatOpen}
+                    className="btn-hard w-full sm:w-auto sm:min-w-[260px] inline-flex items-center justify-center gap-2.5 bg-primary text-black border border-primary px-6 py-3.5 font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                  >
+                    <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{isStageOnly ? t.mobileChat.liveOpenLabel : t.mobileChat.openLabel}</span>
+                  </button>
+                )}
               </div>
             </header>
 
@@ -240,9 +285,20 @@ const Sarah = () => {
                       </div>
 
                       <div className="flex items-center gap-3 shrink-0">
-                        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-neon-green">
-                          <span aria-hidden="true" className="w-2 h-2 bg-neon-green" />
-                          {isStageOnly ? t.terminal.liveStatus : t.terminal.status}
+                        <span
+                          className={`inline-flex items-center gap-1.5 font-mono text-[11px] ${
+                            isStageOnly && banned ? 'text-neon-pink' : 'text-neon-green'
+                          }`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={`w-2 h-2 ${isStageOnly && banned ? 'bg-neon-pink' : 'bg-neon-green'}`}
+                          />
+                          {isStageOnly
+                            ? banned
+                              ? t.terminal.bannedStatus
+                              : t.terminal.liveStatus
+                            : t.terminal.status}
                         </span>
                         {!isStageOnly && channelMode === 'embed' && (
                           <a
@@ -274,9 +330,20 @@ const Sarah = () => {
                           <p className="font-display text-base text-foreground leading-none truncate">
                             {t.name}
                           </p>
-                          <p className="inline-flex items-center gap-1.5 font-mono text-[11px] text-neon-green mt-1 leading-none">
-                            <span aria-hidden="true" className="w-1.5 h-1.5 bg-neon-green" />
-                            {isStageOnly ? t.terminal.liveStatus : t.terminal.status}
+                          <p
+                            className={`inline-flex items-center gap-1.5 font-mono text-[11px] mt-1 leading-none ${
+                              isStageOnly && banned ? 'text-neon-pink' : 'text-neon-green'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`w-1.5 h-1.5 ${isStageOnly && banned ? 'bg-neon-pink' : 'bg-neon-green'}`}
+                            />
+                            {isStageOnly
+                              ? banned
+                                ? t.terminal.bannedStatus
+                                : t.terminal.liveStatus
+                              : t.terminal.status}
                           </p>
                         </div>
                       </div>
@@ -315,8 +382,14 @@ const Sarah = () => {
                   ) : isStageOnly ? (
                     <SarahLiveQueueChat
                       apiOrigin={apiOrigin}
+                      visitorId={visitorId}
+                      banned={banned}
                       chatEpoch={chatEpoch}
                       draftPrompt={draftPrompt}
+                      onBanned={() => {
+                        markSarahVisitorLocallyBanned()
+                        setBanned(true)
+                      }}
                       onModeDisabled={() => setChannelMode('embed')}
                       className={
                         isDesktop
@@ -387,15 +460,17 @@ const Sarah = () => {
                           <span>{prompt}</span>
                         </div>
                         {isStageOnly ? (
-                          <button
-                            type="button"
-                            onClick={() => applyPromptToStageQueue(prompt)}
-                            className="shrink-0 inline-flex items-center gap-1 font-mono text-xs font-semibold text-foreground/90 hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                            aria-label={`${t.stageQueue.usePromptLabel}: ${prompt}`}
-                          >
-                            <ArrowUpRight className="w-3.5 h-3.5" />
-                            <span>{t.stageQueue.usePromptLabel}</span>
-                          </button>
+                          !banned && (
+                            <button
+                              type="button"
+                              onClick={() => applyPromptToStageQueue(prompt)}
+                              className="shrink-0 inline-flex items-center gap-1 font-mono text-xs font-semibold text-foreground/90 hover:text-primary transition-colors px-2 py-1 border border-border hover:border-primary/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                              aria-label={`${t.stageQueue.usePromptLabel}: ${prompt}`}
+                            >
+                              <ArrowUpRight className="w-3.5 h-3.5" />
+                              <span>{t.stageQueue.usePromptLabel}</span>
+                            </button>
+                          )
                         ) : (
                           <button
                             type="button"

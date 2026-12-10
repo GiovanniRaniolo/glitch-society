@@ -14,6 +14,21 @@ function uid(prefix) {
   return `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
 }
 
+export function normalizeVisitorId(raw) {
+  return String(raw || "")
+    .trim()
+    .replace(/[^a-zA-Z0-9._:-]/g, "")
+    .slice(0, 64);
+}
+
+export function normalizeNameKey(raw) {
+  return String(raw || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase()
+    .slice(0, 60);
+}
+
 function formatRomeDate(date = new Date()) {
   try {
     return new Intl.DateTimeFormat("en-CA", {
@@ -54,6 +69,7 @@ function defaultState() {
     archivedTranscripts: [],
     cues: DEFAULT_CUES.map((c) => ({ ...c })),
     audience: [],
+    bannedUsers: [],
     publicChatEpoch: 1,
     embedClearedAt: 0,
     settings: {
@@ -170,6 +186,7 @@ export class LiveStorage {
           ? base.cues
           : (Array.isArray(raw.cues) && raw.cues.length > 0 ? raw.cues : base.cues),
         audience: Array.isArray(raw.audience) ? raw.audience : [],
+        bannedUsers: Array.isArray(raw.bannedUsers) ? raw.bannedUsers : [],
       };
       if (shouldMigrateCues) {
         next.revision = (Number(next.revision) || 1) + 1;
@@ -566,7 +583,7 @@ export class LiveStorage {
     const item = {
       id: uid("aud"),
       externalId: externalId || "",
-      visitorId: String(visitorId || "").slice(0, 64),
+      visitorId: normalizeVisitorId(visitorId),
       name: String(name || "Ospite").trim().slice(0, 60) || "Ospite",
       question: cleanQ,
       sarahChatReply: cleanReply,
@@ -637,6 +654,108 @@ export class LiveStorage {
     item.status = status;
     this.touch();
     return item;
+  }
+
+  findBan({ visitorId = "", name = "" } = {}) {
+    const list = Array.isArray(this.state.bannedUsers) ? this.state.bannedUsers : [];
+    const cleanVid = normalizeVisitorId(visitorId);
+    const cleanNameKey = normalizeNameKey(name);
+    if (cleanVid) {
+      const byVisitor = list.find((entry) => entry.visitorId && entry.visitorId === cleanVid);
+      if (byVisitor) return byVisitor;
+    }
+    if (cleanNameKey) {
+      const byNameOnly = list.find((entry) => !entry.visitorId && entry.nameKey && entry.nameKey === cleanNameKey);
+      if (byNameOnly) return byNameOnly;
+    }
+    return null;
+  }
+
+  isVisitorBanned({ visitorId = "", name = "" } = {}) {
+    return Boolean(this.findBan({ visitorId, name }));
+  }
+
+  banAudienceUser({ audienceId = "", visitorId = "", name = "", source = "" } = {}) {
+    if (!Array.isArray(this.state.bannedUsers)) {
+      this.state.bannedUsers = [];
+    }
+    const targetItem = audienceId ? this.state.audience.find((q) => q.id === audienceId) : null;
+    if (audienceId && !targetItem) return null;
+
+    const resolvedVisitorId = normalizeVisitorId(targetItem?.visitorId || visitorId);
+    const resolvedName =
+      String(targetItem?.name || name || "Ospite")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 60) || "Ospite";
+    const resolvedNameKey = normalizeNameKey(resolvedName);
+    if (!resolvedVisitorId && !resolvedNameKey) return null;
+
+    const resolvedSource =
+      targetItem?.source ||
+      (source === "cora-embed" ? "cora-embed" : source === "live-public" ? "live-public" : "manual");
+    const questionPreview = String(targetItem?.question || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 120);
+
+    const existing = resolvedVisitorId
+      ? this.state.bannedUsers.find((entry) => entry.visitorId && entry.visitorId === resolvedVisitorId)
+      : this.state.bannedUsers.find((entry) => !entry.visitorId && entry.nameKey && entry.nameKey === resolvedNameKey);
+
+    let ban = existing;
+    if (!ban) {
+      ban = {
+        id: uid("ban"),
+        visitorId: resolvedVisitorId,
+        name: resolvedName,
+        nameKey: resolvedNameKey,
+        source: resolvedSource,
+        questionPreview,
+        bannedAt: Date.now(),
+      };
+      this.state.bannedUsers.unshift(ban);
+      if (this.state.bannedUsers.length > 500) {
+        this.state.bannedUsers = this.state.bannedUsers.slice(0, 500);
+      }
+    }
+
+    const removedIds = new Set();
+    const keptAudience = [];
+    for (const item of this.state.audience) {
+      const sameTarget = Boolean(targetItem && item.id === targetItem.id);
+      const sameVisitor = Boolean(
+        resolvedVisitorId && item.visitorId && normalizeVisitorId(item.visitorId) === resolvedVisitorId
+      );
+      const sameNameOnly = Boolean(
+        !resolvedVisitorId && resolvedNameKey && normalizeNameKey(item.name) === resolvedNameKey
+      );
+      if (sameTarget || sameVisitor || sameNameOnly) {
+        removedIds.add(item.id);
+      } else {
+        keptAudience.push(item);
+      }
+    }
+    this.state.audience = keptAudience;
+
+    if (this.state.pendingRequest?.audienceId && removedIds.has(this.state.pendingRequest.audienceId)) {
+      this.state.pendingRequest = null;
+      if (this.state.stage.status === "requesting_floor") {
+        this.state.stage.status = "listening";
+      }
+    }
+
+    this.state.artifactSync.dirtyCount += 1;
+    this.touch();
+    this.scheduleArtifactSync();
+
+    return {
+      ban,
+      alreadyBanned: Boolean(existing),
+      removedCount: removedIds.size,
+      audience: this.state.audience,
+      bannedUsers: this.state.bannedUsers,
+    };
   }
 
   scheduleArtifactSync() {

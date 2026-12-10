@@ -117,8 +117,10 @@ export class EmbedBridge {
         if (clearedAt > 0 && Number.isFinite(ts) && ts > 0 && ts <= clearedAt) continue;
         if (Number.isFinite(ts) && ts > 0 && (oldestAt === 0 || ts < oldestAt)) oldestAt = ts;
         const visitorKey = String(item.visitor || item.visitorId || "").trim();
+        const visitorName = item.name || item.visitorName || "Pubblico /sarah";
         const role = String(item.role || "visitor").trim().toLowerCase();
         if (role === "visitor") {
+          if (this.storage.isVisitorBanned?.({ visitorId: visitorKey, name: visitorName })) continue;
           const text = String(item.question || item.content || item.text || "").trim();
           if (!text) continue;
           const externalId = String(
@@ -141,6 +143,8 @@ export class EmbedBridge {
         const text = String(item.question || item.content || item.text || "").trim();
         if (!text) continue;
         const visitorKey = String(item.visitor || item.visitorId || "").trim();
+        const visitorName = item.name || item.visitorName || "Pubblico /sarah";
+        if (this.storage.isVisitorBanned?.({ visitorId: visitorKey, name: visitorName })) continue;
         const externalId = String(
           item.id ?? `${visitorKey || "v"}:${item.at || item.createdAt || text.slice(0, 32)}`
         );

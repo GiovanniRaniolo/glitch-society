@@ -1468,3 +1468,219 @@ test("sarah-live brain enforces concise, direct stage prompts and bounded max_to
   assert.equal(calls[1].max_tokens, 1000);
   assert.match(calls[1].messages[1].content, /1-2 frasi secche e dirette/i);
 });
+
+test("sarah-live permanent audience ban removes messages, blocks rejoin/rename, skips embed re-import, and persists across clear and restart", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sarah-live-ban-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const embedMessages = [
+    { id: "emb_bad_1", role: "visitor", visitor: "v_embed_troll", name: "TrollEmbed", content: "Messaggio spam embed", at: Date.now() - 2000 },
+    { id: "emb_ok_1", role: "visitor", visitor: "v_embed_ok", name: "Chiara", content: "Domanda educata embed", at: Date.now() - 1000 },
+  ];
+
+  const mockFetch = async (targetUrl) => {
+    const u = String(targetUrl);
+    if (u.includes("/embed/messages")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ messages: embedMessages }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ files: [], version: "v1" }),
+    };
+  };
+
+  const createOpts = () => ({
+    dataDir: dir,
+    password: "secret",
+    coraApi: "http://cora.mock",
+    embedToken: "tok_test",
+    enablePoller: false,
+    fetchImpl: mockFetch,
+  });
+
+  const listenApp = (instance) =>
+    new Promise((resolve) => {
+      instance.server.listen(0, "127.0.0.1", () => {
+        const { port } = instance.server.address();
+        resolve(`http://127.0.0.1:${port}`);
+      });
+    });
+
+  const app = createSarahLiveApp(createOpts());
+  const url = await listenApp(app);
+  let closed = false;
+  t.after(async () => {
+    if (!closed) await app.close();
+  });
+
+  const authHeaders = {
+    "Content-Type": "application/json",
+    "X-Sarah-Password": "secret",
+  };
+
+  // Ensure AUTO-SYNC is ON
+  await fetch(`${url}/api/sarah-live/settings`, {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ embedAutoSync: true }),
+  });
+
+  // Two live-public visitors share the same first name "Marco" on different devices
+  const badVid = "pub_badvisitor001";
+  const goodVid = "pub_goodvisitor002";
+
+  const qBad1 = await (await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitorId: badVid, name: "Marco", question: "Spam uno" }),
+  })).json();
+  assert.equal(qBad1.ok, true);
+  assert.equal(qBad1.visitorId, badVid);
+
+  const qBad2 = await (await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitorId: badVid, name: "Marco", question: "Spam due" }),
+  })).json();
+  assert.equal(qBad2.ok, true);
+
+  const qGood1 = await (await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitorId: goodVid, name: "Marco", question: "Domanda seria su Skynet" }),
+  })).json();
+  assert.equal(qGood1.ok, true);
+
+  // Highlight bad question and attach pendingRequest to verify ban clears both
+  await fetch(`${url}/api/sarah-live/audience/${qBad1.id}`, {
+    method: "PATCH",
+    headers: authHeaders,
+    body: JSON.stringify({ status: "highlighted" }),
+  });
+  app.storage.setPendingRequest({
+    teaser: "Domanda da Marco",
+    reason: "Spam uno",
+    speech: "Test",
+    triggerSource: "audience",
+    audienceId: qBad1.id,
+  });
+
+  // Unauthenticated ban must fail with 401
+  const unauthBan = await fetch(`${url}/api/sarah-live/audience/${qBad1.id}/ban`, { method: "POST" });
+  assert.equal(unauthBan.status, 401);
+
+  // Regia bans bad visitor
+  const banRes = await fetch(`${url}/api/sarah-live/audience/${qBad1.id}/ban`, {
+    method: "POST",
+    headers: { "X-Sarah-Password": "secret" },
+  });
+  assert.equal(banRes.status, 200);
+  const banData = await banRes.json();
+  assert.equal(banData.ok, true);
+  assert.equal(banData.removedCount, 2);
+  assert.equal(banData.ban.visitorId, badVid);
+  assert.equal(banData.ban.name, "Marco");
+  assert.equal(banData.bannedUsers.length, 1);
+
+  // Both bad questions removed, pendingRequest cleared, innocent "Marco" kept
+  const stateAfterBan = await (await fetch(`${url}/api/sarah-live/state`, {
+    headers: { "X-Sarah-Password": "secret" },
+  })).json();
+  assert.equal(stateAfterBan.state.audience.some((q) => q.visitorId === badVid), false);
+  assert.equal(stateAfterBan.state.audience.some((q) => q.id === qGood1.id), true);
+  assert.equal(stateAfterBan.state.pendingRequest, null);
+  assert.equal(stateAfterBan.state.bannedUsers.length, 1);
+
+  // Public status reflects ban accurately per visitorId
+  const badStatus = await (await fetch(`${url}/api/sarah-live/public/status?visitorId=${badVid}`)).json();
+  assert.equal(badStatus.banned, true);
+  assert.ok(badStatus.bannedAt > 0);
+  const goodStatus = await (await fetch(`${url}/api/sarah-live/public/status?visitorId=${goodVid}`)).json();
+  assert.equal(goodStatus.banned, false);
+
+  // Banned visitor cannot post again even after changing display name
+  const retryBanned = await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitorId: badVid, name: "NuovoNome", question: "Riprovo a scrivere" }),
+  });
+  assert.equal(retryBanned.status, 403);
+  const retryData = await retryBanned.json();
+  assert.equal(retryData.banned, true);
+
+  // Innocent visitor with same first name "Marco" can still post
+  const qGood2 = await fetch(`${url}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitorId: goodVid, name: "Marco", question: "Seconda domanda educata" }),
+  });
+  assert.equal(qGood2.status, 201);
+
+  // No unban endpoint exists
+  const unbanAttempt = await fetch(`${url}/api/sarah-live/audience/${banData.ban.id}/ban`, {
+    method: "DELETE",
+    headers: { "X-Sarah-Password": "secret" },
+  });
+  assert.equal(unbanAttempt.status, 404);
+
+  // Banning an Embed visitor prevents re-import on future syncs
+  const sync1 = await (await fetch(`${url}/api/sarah-live/audience/sync`, {
+    method: "POST",
+    headers: { "X-Sarah-Password": "secret" },
+  })).json();
+  const embedBadItem = sync1.audience.find((q) => q.visitorId === "v_embed_troll");
+  assert.ok(embedBadItem, "Embed bad item should be imported before ban");
+
+  const banEmbed = await fetch(`${url}/api/sarah-live/audience/${embedBadItem.id}/ban`, {
+    method: "POST",
+    headers: { "X-Sarah-Password": "secret" },
+  });
+  assert.equal(banEmbed.status, 200);
+
+  embedMessages.push({
+    id: "emb_bad_2",
+    role: "visitor",
+    visitor: "v_embed_troll",
+    name: "TrollEmbed",
+    content: "Altro spam embed dopo ban",
+    at: Date.now(),
+  });
+  const sync2 = await (await fetch(`${url}/api/sarah-live/audience/sync`, {
+    method: "POST",
+    headers: { "X-Sarah-Password": "secret" },
+  })).json();
+  assert.equal(sync2.audience.some((q) => q.visitorId === "v_embed_troll"), false);
+  assert.equal(sync2.audience.some((q) => q.visitorId === "v_embed_ok"), true);
+
+  // Audience clear (Reset) must NOT wipe permanent bans
+  await fetch(`${url}/api/sarah-live/audience/clear`, {
+    method: "POST",
+    headers: { "X-Sarah-Password": "secret" },
+  });
+  const afterClear = await (await fetch(`${url}/api/sarah-live/state`, {
+    headers: { "X-Sarah-Password": "secret" },
+  })).json();
+  assert.equal(afterClear.state.audience.length, 0);
+  assert.equal(afterClear.state.bannedUsers.length, 2);
+
+  // Persistence across server restart
+  await app.close();
+  closed = true;
+  const app2 = createSarahLiveApp(createOpts());
+  const url2 = await listenApp(app2);
+  t.after(() => app2.close());
+
+  const persistedStatus = await (await fetch(`${url2}/api/sarah-live/public/status?visitorId=${badVid}`)).json();
+  assert.equal(persistedStatus.banned, true);
+  const persistedRetry = await fetch(`${url2}/api/sarah-live/public/question`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ visitorId: badVid, name: "AltroNome", question: "Dopo riavvio" }),
+  });
+  assert.equal(persistedRetry.status, 403);
+});

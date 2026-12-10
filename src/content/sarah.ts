@@ -27,6 +27,7 @@ export const sarahContent = {
     liveTitle: 'sarah@gl!tch: ~/palco',
     status: 'ONLINE',
     liveStatus: 'LIVE PALCO',
+    bannedStatus: 'BANNATO',
     openExternalLabel: 'Apri a schermo intero',
     iframeTitle: 'Chat pubblica con Sarah Connor',
     liveRegionLabel: 'Canale domande live per Sarah Connor sul palco',
@@ -42,6 +43,13 @@ export const sarahContent = {
   stageQueue: {
     banner:
       'Talk in corso: le domande vanno dritte in regia. Sarah risponde dal palco, non qui in chat.',
+    conductBadge: '[!]',
+    conductBanner:
+      'Occhio al galateo: resta educato e niente spam. Chi esagera si becca il ban definitivo dalla regia — e poi guarda da fuori.',
+    bannedTitle: 'Accesso bloccato dalla regia',
+    bannedBody:
+      'Sei stato bannato da questa sessione live e non puoi più inviare domande né rientrare nella chat dal palco.',
+    bannedHint: 'Puoi comunque continuare a seguire il talk dal vivo.',
     emptyLead: 'Scrivi il tuo nome e la tua domanda per Sarah.',
     emptyHint: 'Quando compare la spunta arancione sul messaggio, la regia lo ha già ricevuto.',
     nameLabel: 'Nome',

@@ -53,6 +53,16 @@ export interface AudienceQuestion {
   createdAt: number
 }
 
+export interface BannedAudienceUser {
+  id: string
+  visitorId: string
+  name: string
+  nameKey: string
+  source: 'cora-embed' | 'live-public' | 'manual'
+  questionPreview?: string
+  bannedAt: number
+}
+
 export interface LiveSettings {
   voice: string
   speed: number
@@ -116,6 +126,7 @@ export interface LiveSessionState {
   archivedTranscripts?: ArchivedTranscript[]
   cues: CueItem[]
   audience: AudienceQuestion[]
+  bannedUsers?: BannedAudienceUser[]
   settings: LiveSettings
   artifactSync: ArtifactSyncState
 }

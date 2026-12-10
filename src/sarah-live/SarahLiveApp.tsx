@@ -598,6 +598,25 @@ export default function App() {
     [fetchState, notifyPeers]
   )
 
+  const handleBanAudienceUser = useCallback(
+    async (id: string) => {
+      setBusyAction('Ban utente in corso...')
+      setNotice('')
+      try {
+        const res = await api.banAudienceUser(id)
+        await fetchState()
+        notifyPeers()
+        const removedLabel = res.removedCount === 1 ? '1 domanda rimossa' : `${res.removedCount} domande rimosse`
+        setNotice(`Utente "${res.ban.name}" bannato definitivamente (${removedLabel}).`)
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'Errore durante il ban utente.')
+      } finally {
+        setBusyAction('')
+      }
+    },
+    [fetchState, notifyPeers]
+  )
+
   const handleSaveArtifact = useCallback(async () => {
     setBusyAction('Salvataggio trascrizione su Cora...')
     try {
@@ -832,6 +851,7 @@ export default function App() {
         onSpeakCue={handleSpeakCue}
         onAskSarah={handleAskSarah}
         onAnswerAudience={handleAnswerAudience}
+        onBanAudienceUser={handleBanAudienceUser}
         onSaveArtifact={handleSaveArtifact}
         onResetTranscript={handleResetTranscript}
         onNewTranscript={handleNewTranscript}
@@ -888,6 +908,7 @@ export default function App() {
             onSpeakCue={handleSpeakCue}
             onAskSarah={handleAskSarah}
             onAnswerAudience={handleAnswerAudience}
+        onBanAudienceUser={handleBanAudienceUser}
             onSaveArtifact={handleSaveArtifact}
         onResetTranscript={handleResetTranscript}
         onNewTranscript={handleNewTranscript}

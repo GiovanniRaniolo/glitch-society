@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";
@@ -8,7 +9,7 @@ import { EmbedBridge } from "./embed-bridge.js";
 import { SarahMemoryBank } from "./sarah-memories.js";
 import { IL_NODO_ETICO, TALK_ACTS, TALK_OVERVIEW } from "./talk-context.js";
 import { SonioxClient, SonioxError } from "./soniox.js";
-import { formatTranscriptMarkdown, LiveStorage } from "./storage.js";
+import { formatTranscriptMarkdown, LiveStorage, normalizeVisitorId } from "./storage.js";
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -360,10 +361,14 @@ export function createSarahLiveApp(options = {}) {
 
     if (path === "/api/sarah-live/public/status" && method === "GET") {
       const liveStageOnly = Boolean(storage.state.settings.embedAutoSync);
+      const visitorId = normalizeVisitorId(url.searchParams.get("visitorId") || "");
+      const ban = visitorId ? storage.findBan({ visitorId }) : null;
       return sendJson(res, 200, {
         liveStageOnly,
         mode: liveStageOnly ? "stage-only" : "embed",
         chatEpoch: Number(storage.state.publicChatEpoch) || 1,
+        banned: Boolean(ban),
+        ...(ban ? { bannedAt: ban.bannedAt } : {}),
         updatedAt: storage.state.updatedAt,
       });
     }
@@ -384,10 +389,19 @@ export function createSarahLiveApp(options = {}) {
         });
       }
       const body = await readJson(req, 4096);
+      const providedVisitorId = normalizeVisitorId(body.visitorId || "");
       const cleanName = String(body.name || "")
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, PUBLIC_NAME_MAX_CHARS);
+      const existingBan = storage.findBan({ visitorId: providedVisitorId, name: cleanName });
+      if (existingBan) {
+        return sendJson(res, 403, {
+          error: "Sei stato bannato dalla regia e non puoi più inviare domande in questa sessione.",
+          banned: true,
+          bannedAt: existingBan.bannedAt,
+        });
+      }
       if (!cleanName) {
         return sendJson(res, 400, {
           error: "Inserisci il tuo nome prima di inviare la domanda al palco.",
@@ -402,7 +416,9 @@ export function createSarahLiveApp(options = {}) {
           error: `La domanda può avere al massimo ${PUBLIC_QUESTION_MAX_CHARS} caratteri.`,
         });
       }
+      const visitorId = providedVisitorId || `pub_${randomBytes(8).toString("hex")}`;
       const item = storage.addAudienceQuestion({
+        visitorId,
         name: cleanName,
         question: cleanQuestion,
         source: "live-public",
@@ -414,6 +430,7 @@ export function createSarahLiveApp(options = {}) {
         ok: true,
         delivered: true,
         id: item.id,
+        visitorId: item.visitorId,
         name: item.name,
         question: item.question,
         createdAt: item.createdAt,
@@ -798,7 +815,11 @@ export function createSarahLiveApp(options = {}) {
     }
 
     if (path === "/api/sarah-live/audience" && method === "GET") {
-      return sendJson(res, 200, { audience: storage.state.audience, embedFeed: embedBridge.status() });
+      return sendJson(res, 200, {
+        audience: storage.state.audience,
+        bannedUsers: storage.state.bannedUsers,
+        embedFeed: embedBridge.status(),
+      });
     }
 
     if (path === "/api/sarah-live/audience" && method === "POST") {
@@ -823,7 +844,7 @@ export function createSarahLiveApp(options = {}) {
       return sendJson(res, 200, { ok: true, ...cleared, revision: storage.state.revision });
     }
 
-    const audMatch = /^\/api\/sarah-live\/audience\/([^/]+)(?:\/(answer))?$/.exec(path);
+    const audMatch = /^\/api\/sarah-live\/audience\/([^/]+)(?:\/(answer|ban))?$/.exec(path);
     if (audMatch) {
       const audId = decodeURIComponent(audMatch[1]);
       if (!audMatch[2] && method === "PATCH") {
@@ -831,6 +852,19 @@ export function createSarahLiveApp(options = {}) {
         const item = storage.updateAudienceStatus(audId, body.status);
         if (!item) return sendJson(res, 404, { error: "Domanda non trovata o stato non valido." });
         return sendJson(res, 200, { item, revision: storage.state.revision });
+      }
+      if (audMatch[2] === "ban" && method === "POST") {
+        const result = storage.banAudienceUser({ audienceId: audId });
+        if (!result) return sendJson(res, 404, { error: "Domanda non trovata." });
+        return sendJson(res, 200, {
+          ok: true,
+          ban: result.ban,
+          alreadyBanned: result.alreadyBanned,
+          removedCount: result.removedCount,
+          audience: result.audience,
+          bannedUsers: result.bannedUsers,
+          revision: storage.state.revision,
+        });
       }
       if (audMatch[2] === "answer" && method === "POST") {
         const body = await readJson(req, 8192);

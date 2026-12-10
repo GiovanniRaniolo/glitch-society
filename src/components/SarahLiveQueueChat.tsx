@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Check, Send } from 'lucide-react'
+import { Ban, Check, Send } from 'lucide-react'
 import { sarahContent as t } from '@/content/sarah'
+import { markSarahVisitorLocallyBanned, syncSarahVisitorId } from '@/lib/sarahVisitor'
 
 const STORAGE_MESSAGES_KEY = 'glitch_sarah_stage_queue_msgs_v1'
 const STORAGE_EPOCH_KEY = 'glitch_sarah_stage_queue_epoch_v1'
@@ -16,8 +17,11 @@ interface SentStageMessage {
 
 interface SarahLiveQueueChatProps {
   apiOrigin: string
+  visitorId: string
+  banned?: boolean
   chatEpoch?: number
   draftPrompt?: { id: number; text: string } | null
+  onBanned?: () => void
   onModeDisabled?: () => void
   className?: string
 }
@@ -50,8 +54,11 @@ function formatTime(ts: number): string {
 
 export function SarahLiveQueueChat({
   apiOrigin,
+  visitorId,
+  banned = false,
   chatEpoch = 1,
   draftPrompt,
+  onBanned,
   onModeDisabled,
   className = '',
 }: SarahLiveQueueChatProps) {
@@ -124,7 +131,7 @@ export function SarahLiveQueueChat({
   }, [messages.length])
 
   const sendQuestion = async () => {
-    if (sending) return
+    if (sending || banned) return
     const cleanName = name.replace(/\s+/g, ' ').trim().slice(0, 40)
     if (!cleanName) {
       setNameError(true)
@@ -163,6 +170,7 @@ export function SarahLiveQueueChat({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          visitorId,
           name: cleanName,
           question: cleanQuestion,
         }),
@@ -177,6 +185,20 @@ export function SarahLiveQueueChat({
         }
       }
 
+      if (res.status === 403 && data.banned === true) {
+        setMessages([])
+        setQuestion('')
+        setError('')
+        try {
+          window.sessionStorage.removeItem(STORAGE_MESSAGES_KEY)
+        } catch {
+          // ignore
+        }
+        markSarahVisitorLocallyBanned(Number(data.bannedAt) || Date.now())
+        onBanned?.()
+        return
+      }
+
       if (res.status === 409 && data.liveStageOnly === false) {
         setMessages((prev) => prev.filter((m) => m.id !== tempId))
         setQuestion(cleanQuestion)
@@ -186,6 +208,10 @@ export function SarahLiveQueueChat({
 
       if (!res.ok) {
         throw new Error(String(data.error || `Invio non riuscito (HTTP ${res.status}).`))
+      }
+
+      if (typeof data.visitorId === 'string' && data.visitorId) {
+        syncSarahVisitorId(data.visitorId)
       }
 
       setMessages((prev) =>
@@ -233,13 +259,54 @@ export function SarahLiveQueueChat({
     }
   }
 
+  if (banned) {
+    return (
+      <div
+        data-testid="sarah-stage-banned"
+        role="alert"
+        className={`flex flex-col items-center justify-center bg-[#080808] text-foreground px-5 py-8 ${className}`}
+      >
+        <div className="w-full max-w-md border border-neon-pink bg-[#0F0F0F] p-5 sm:p-6 space-y-3">
+          <div className="inline-flex items-center gap-2 font-mono text-xs font-bold text-neon-pink">
+            <Ban className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>ACCESSO BLOCCATO</span>
+          </div>
+          <h2 className="font-display text-xl sm:text-2xl text-foreground leading-snug">
+            {q.bannedTitle}
+          </h2>
+          <p className="font-sans text-sm sm:text-base font-semibold text-foreground leading-relaxed">
+            {q.bannedBody}
+          </p>
+          <p className="font-mono text-xs text-muted-foreground pt-1 border-t border-dashed border-border">
+            {q.bannedHint}
+          </p>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       data-testid="sarah-stage-queue"
       className={`flex flex-col bg-[#080808] text-foreground ${className}`}
     >
-      <div className="shrink-0 px-4 py-3 bg-[#0F0F0F] border-b border-dashed border-border">
+      <div className="shrink-0 px-4 py-3 bg-[#0F0F0F] border-b border-dashed border-border space-y-2.5">
         <p className="font-sans text-xs sm:text-sm text-foreground/90 leading-relaxed">{q.banner}</p>
+        <div
+          data-testid="live-conduct-banner"
+          role="note"
+          className="flex items-start gap-2.5 border border-primary/40 border-l-2 border-l-primary bg-[#0A0A0A] px-3 py-2"
+        >
+          <span
+            aria-hidden="true"
+            className="shrink-0 font-mono text-xs font-bold text-primary leading-snug pt-0.5"
+          >
+            {q.conductBadge}
+          </span>
+          <p className="font-sans text-xs sm:text-[13px] font-medium text-foreground leading-snug">
+            {q.conductBanner}
+          </p>
+        </div>
       </div>
 
       <div
