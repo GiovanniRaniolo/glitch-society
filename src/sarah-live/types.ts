@@ -50,6 +50,7 @@ export interface AudienceQuestion {
   sarahChatReply: string
   status: 'new' | 'highlighted' | 'answered' | 'dismissed'
   source: 'cora-embed' | 'live-public' | 'manual'
+  kind?: 'question' | 'brochure-prompt'
   createdAt: number
 }
 
@@ -61,6 +62,84 @@ export interface BannedAudienceUser {
   source: 'cora-embed' | 'live-public' | 'manual'
   questionPreview?: string
   bannedAt: number
+}
+
+export interface BrochurePhotoInfo {
+  filename: string
+  mimeType: string
+  ext: string
+  localFile: string
+  sizeBytes: number
+  width: number
+  height: number
+  coraPath: string
+  publicUrl: string
+  uploadedAt: number
+}
+
+export interface BrochurePhotoAnalysis {
+  title: string
+  businessType: string
+  summary: string
+  extractedText: string
+  items: Array<{ name: string; detail: string; price: string }>
+  contacts: string[]
+  visualNotes: string
+  model?: string
+  analyzedAt: number
+}
+
+export interface BrochureSelectedPrompt {
+  slot: number
+  audienceId: string
+  name: string
+  prompt: string
+  reason: string
+}
+
+export interface BrochureArtifactItem {
+  slot: number
+  audienceId: string
+  author: string
+  prompt: string
+  reason: string
+  status: 'pending' | 'generating' | 'ready' | 'error'
+  title: string
+  summary: string
+  model: string
+  durationMs: number
+  error: string
+  localFile: string
+  publicUrl: string
+  coraPath: string
+  generatedAt: number
+}
+
+export type BrochureShowcaseMode = 'off' | 'photo' | 'prompts' | 'grid' | 'artifact'
+
+export interface BrochureShowcaseState {
+  mode: BrochureShowcaseMode
+  activeSlot: number
+  viewport: 'desktop' | 'mobile'
+  updatedAt: number
+}
+
+export interface BrochureState {
+  active: boolean
+  openedAt: number
+  photo: BrochurePhotoInfo | null
+  photoAnalysis: BrochurePhotoAnalysis | null
+  status: 'idle' | 'selecting' | 'selected' | 'generating' | 'ready' | 'error'
+  selectionId: string
+  selectedAt: number
+  announcement: string
+  selectedPrompts: BrochureSelectedPrompt[]
+  runId: string
+  generatedAt: number
+  lastError: string
+  artifacts: BrochureArtifactItem[]
+  showcase: BrochureShowcaseState
+  publicShareReady: boolean
 }
 
 export interface LiveSettings {
@@ -129,11 +208,14 @@ export interface LiveSessionState {
   bannedUsers?: BannedAudienceUser[]
   settings: LiveSettings
   artifactSync: ArtifactSyncState
+  brochure?: BrochureState
 }
 
 export interface Capabilities {
   soniox: boolean
   llm: boolean
+  brochureVision?: boolean
+  brochureModel?: string
   coraApi: boolean
   passwordProtected: boolean
   passwordConfigured?: boolean

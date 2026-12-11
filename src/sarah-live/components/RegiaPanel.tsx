@@ -26,6 +26,7 @@ import { api } from '../lib/api'
 import type { AudioTelemetry, Capabilities, CueItem, LiveSessionState, VoiceOption } from '../types'
 import type { MicMode } from '../lib/audio'
 import { SarahCanvas8Bit } from './SarahCanvas8Bit'
+import { BrochureWorkspace } from './BrochureWorkspace'
 
 interface RegiaPanelProps {
   state: LiveSessionState
@@ -57,6 +58,9 @@ interface RegiaPanelProps {
   onSyncAudience: () => void
   onToggleEmbedAutoSync: () => void
   onRefreshState: () => void
+  onSetBusy: (label: string) => void
+  onSetNotice: (msg: string) => void
+  onNotifyPeers: () => void
 }
 
 export function RegiaPanel({
@@ -89,7 +93,11 @@ export function RegiaPanel({
   onSyncAudience,
   onToggleEmbedAutoSync,
   onRefreshState,
+  onSetBusy,
+  onSetNotice,
+  onNotifyPeers,
 }: RegiaPanelProps) {
+  const [activeTab, setActiveTab] = useState<'console' | 'brochure'>('console')
   const [draftSpeech, setDraftSpeech] = useState('')
   const [directPrompt, setDirectPrompt] = useState('')
   const [manualLine, setManualLine] = useState('')
@@ -261,12 +269,63 @@ export function RegiaPanel({
     <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-background bg-grid text-foreground flex flex-col">
       {/* Regia Header */}
       <header className="shrink-0 sticky top-0 z-20 border-b border-primary/70 bg-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <img src="/glitch_logo.webp" alt="GL!TCH Society" className="h-5 w-auto" />
           <span className="font-display text-sm text-primary">REGIA // SARAH_LIVE</span>
+          <div className="inline-flex border border-border bg-black font-mono text-xs">
+            <button
+              type="button"
+              data-testid="regia-tab-console"
+              onClick={() => setActiveTab('console')}
+              className={`px-2.5 py-1 transition-colors ${
+                activeTab === 'console'
+                  ? 'bg-primary text-black font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              CONSOLE PALCO
+            </button>
+            <button
+              type="button"
+              data-testid="regia-tab-brochure"
+              onClick={() => setActiveTab('brochure')}
+              className={`px-2.5 py-1 border-l border-border inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'brochure'
+                  ? 'bg-primary text-black font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <span>DEMO BROCHURE</span>
+              {state.brochure?.active && (
+                <span className={`px-1 text-[10px] font-bold border ${
+                  activeTab === 'brochure' ? 'border-black text-black' : 'border-neon-green text-neon-green'
+                }`}>
+                  LIVE
+                </span>
+              )}
+              {(state.brochure?.artifacts || []).filter((a) => a.status === 'ready').length > 0 && (
+                <span className={`px-1 text-[10px] font-bold border ${
+                  activeTab === 'brochure' ? 'border-black text-black' : 'border-primary text-primary'
+                }`}>
+                  {(state.brochure?.artifacts || []).filter((a) => a.status === 'ready').length}/3
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 font-mono text-xs">
+          {activeTab === 'brochure' && (
+            <button
+              type="button"
+              onClick={onKillSwitch}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 border border-primary bg-black text-primary hover:bg-primary hover:text-black font-bold"
+              title="Interrompi o riattiva Sarah (tasto K)"
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span>{effectiveStatus === 'muted' ? 'RIATTIVA' : 'STOP VOCE'}</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleAudio}
@@ -312,7 +371,18 @@ export function RegiaPanel({
         </div>
       )}
 
-      {/* 3-Column Operator Console */}
+      {activeTab === 'brochure' ? (
+        <BrochureWorkspace
+          state={state}
+          capabilities={capabilities}
+          busyAction={busyAction}
+          onSetBusy={onSetBusy}
+          onSetNotice={onSetNotice}
+          onRefreshState={onRefreshState}
+          onNotifyPeers={onNotifyPeers}
+        />
+      ) : (
+      /* 3-Column Operator Console */
       <div className="flex-1 min-h-0 p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 lg:overflow-hidden">
         {/* COL 1: FLOOR, BLINK, MIC & VOICE CONTROLS */}
         <section data-testid="regia-col-1" className="lg:col-span-4 lg:h-full lg:min-h-0 border border-border bg-card flex flex-col overflow-hidden">
@@ -1065,6 +1135,7 @@ export function RegiaPanel({
           </div>
         </section>
       </div>
+      )}
     </div>
   )
 }

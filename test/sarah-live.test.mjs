@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { SarahBrain } from "../fn/brain.js";
+import { SarahBrain, coalesceTranscriptTurns, selectEligibleLiveAudience } from "../fn/brain.js";
 import { SarahMemoryBank, buildSarahStageSystemPrompt } from "../fn/sarah-memories.js";
 import { createSarahLiveApp } from "../fn/server.js";
 
@@ -1683,4 +1683,325 @@ test("sarah-live permanent audience ban removes messages, blocks rejoin/rename, 
     body: JSON.stringify({ visitorId: badVid, name: "AltroNome", question: "Dopo riavvio" }),
   });
   assert.equal(persistedRetry.status, 403);
+});
+
+
+test("sarah-live conversational context: isolates stale /sarah chat from live stage mic, builds multi-turn history, and skips filler noise", async () => {
+  const calls = [];
+  const mockFetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    const content = JSON.stringify({
+      wantsToSpeak: true,
+      urgency: "high",
+      triggerSource: "debate",
+      audienceId: null,
+      teaser: "Ti sento forte e chiaro",
+      reason: "Risposta diretta al palco",
+      speech: "Ti sento forte e chiaro, e sì, sono convinta di quello che ho appena detto.",
+    });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content } }] }),
+    };
+  };
+
+  const bank = new SarahMemoryBank();
+  const brain = new SarahBrain({
+    apiKey: "test-key",
+    baseUrl: "https://api.martllm.com/v1",
+    model: "deepseek/deepseek-v4.1-flash",
+    memoryBank: bank,
+    fetchImpl: mockFetch,
+  });
+
+  const now = Date.now();
+  const staleAudience = [
+    { id: "aud_old_1", name: "geppo", question: "Perché dici che oggi Terminator è noioso?", status: "new", source: "cora-embed", createdAt: now - 5 * 86400_000 },
+    { id: "aud_old_2", name: "Davide", question: "Quale domanda non dovrei fare?", status: "new", source: "live-public", createdAt: now - 3600_000 },
+  ];
+
+  // Stale embed / old live questions are never eligible for live mic evaluation
+  assert.equal(selectEligibleLiveAudience(staleAudience, { sessionStartedAt: now - 60_000, now }).length, 0);
+
+  // Coalescing merges fragmented Soniox lines and drops mid-turn fillers
+  const turns = coalesceTranscriptTurns([
+    { ts: now - 25000, speaker: "Speaker 1", role: "room", text: "Sarah, ci ascolti?", source: "soniox-rt" },
+    { ts: now - 22000, speaker: "Speaker 1", role: "room", text: "Mi senti bene?", source: "soniox-rt" },
+    { ts: now - 18000, speaker: "Sarah Connor", role: "sarah", text: "Sì, vi sento forte e chiaro.", source: "live-reply" },
+    { ts: now - 14000, speaker: "Speaker 2", role: "room", text: "Mh.", source: "soniox-rt" },
+    { ts: now - 8000, speaker: "Speaker 1", role: "room", text: "Ma sei convinta di quello che stai dicendo?", source: "soniox-rt" },
+  ]);
+  assert.equal(turns.length, 3);
+  assert.equal(turns[0].text, "Sarah, ci ascolti? Mi senti bene?");
+  assert.equal(turns[1].role, "sarah");
+  assert.equal(turns[2].text, "Ma sei convinta di quello che stai dicendo?");
+
+  // Evaluate with live transcript + stale audience queue: must NOT leak stale audience and must pass true assistant turn
+  const res = await brain.evaluateIntervention({
+    transcript: [
+      { ts: now - 25000, speaker: "Speaker 1", role: "room", text: "Sarah, ci ascolti?", source: "soniox-rt" },
+      { ts: now - 18000, speaker: "Sarah Connor", role: "sarah", text: "Sì, vi sento forte e chiaro.", source: "live-reply" },
+      { ts: now - 5000, speaker: "Speaker 1", role: "room", text: "Ma sei convinta di quello che stai dicendo?", source: "soniox-rt" },
+    ],
+    audienceQueue: staleAudience,
+    sensitivity: "medium",
+    force: false,
+    sessionStartedAt: now - 60_000,
+    now,
+  });
+  assert.equal(res.wantsToSpeak, true);
+  assert.equal(res.triggerSource, "debate");
+  assert.equal(res.audienceId, null);
+  assert.equal(calls.length, 1);
+  const sentMsgs = calls[0].messages;
+  assert.equal(sentMsgs[0].role, "system");
+  assert.ok(sentMsgs.some((m) => m.role === "assistant" && m.content.includes("vi sento forte e chiaro")));
+  const fullPayload = JSON.stringify(sentMsgs);
+  assert.doesNotMatch(fullPayload, /geppo|Quale domanda non dovrei fare/);
+
+  // Filler-only latest utterance skips LLM call completely when force=false
+  const skipped = await brain.evaluateIntervention({
+    transcript: [
+      { ts: now - 18000, speaker: "Sarah Connor", role: "sarah", text: "Sì, vi sento.", source: "live-reply" },
+      { ts: now - 2000, speaker: "Speaker 1", role: "room", text: "Mh.", source: "soniox-rt" },
+    ],
+    audienceQueue: staleAudience,
+    force: false,
+    sessionStartedAt: now - 60_000,
+    now,
+  });
+  assert.equal(skipped.wantsToSpeak, false);
+  assert.equal(calls.length, 1);
+});
+
+test("sarah-live interactive brochure phase: photo upload, public prompts up to 800 chars, Sarah picks 3, parallel HTML artifact generation, CSP serving, Cora sync and stage showcase", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "sarah-live-brochure-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const coraPuts = [];
+  const coraMock = await startMockServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/file" && req.method === "PUT") {
+      const body = await readBody(req);
+      coraPuts.push({ path: url.searchParams.get("path"), bytes: body.length, type: req.headers["content-type"] });
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ ok: true, version: "v_brochure_1", folder: "progetti/glitch-society/sito" }));
+    }
+    res.writeHead(404);
+    res.end("{}");
+  });
+  t.after(() => coraMock.close());
+
+  const llmFetch = async (url, init) => {
+    const u = String(url);
+    // Selection call on MartLLM
+    if (u.includes("martllm.com")) {
+      const body = JSON.parse(String(init?.body || "{}"));
+      const userContent = String(body.messages?.[1]?.content || "");
+      const ids = [...userContent.matchAll(/id="(aud_[^"]+)"/g)].map((m) => m[1]);
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  selected: [
+                    { id: ids[0], reason: "Taglio editoriale nitido e immediato." },
+                    { id: ids[1], reason: "Punta tutto sulla prenotazione mobile." },
+                    { id: ids[2], reason: "Contrasto punk perfetto per il pub." },
+                  ],
+                  announcement: "Ho scelto tre prompt molto diversi: Marco, Giulia e Luca. Vediamo cosa tira fuori la macchina dal vostro foglio.",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    // Vision / Brochure HTML generation calls on OpenRouter
+    if (u.includes("openrouter.ai")) {
+      const body = JSON.parse(String(init?.body || "{}"));
+      if (body.response_format?.type === "json_object") {
+        return new Response(
+          JSON.stringify({
+            model: "google/gemini-3-flash-preview",
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    title: "Birrificio Ibleo — Menu Serata",
+                    businessType: "Birreria artigianale",
+                    summary: "Menu scritto a mano con 3 birre artigianali, taglieri ragusani e orari.",
+                    extractedText: "Birrificio Ibleo - IPA 6€, Blanche 5.5€, Tagliere Ibleo 14€ - Via Roma 12 Ragusa",
+                    items: [
+                      { name: "IPA Iblea", detail: "Agrumata 6.2%", price: "6 €" },
+                      { name: "Tagliere Ragusano", detail: "Formaggi e salumi locali", price: "14 €" },
+                    ],
+                    contacts: ["Via Roma 12, Ragusa", "Aperto 18:00 - 01:00"],
+                    visualNotes: "Titolo sottolineato e freccia verso il tagliere",
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+
+      const userParts = Array.isArray(body.messages?.[1]?.content) ? body.messages[1].content : [];
+      const textPart = String(userParts.find((p) => p.type === "text")?.text || "");
+      const slotMatch = /ARTEFATTO #(\d)/.exec(textPart);
+      const slotNum = slotMatch ? slotMatch[1] : "1";
+      const authorMatch = /Autore:\s*([^\n]+)/.exec(textPart);
+      const authorName = authorMatch ? authorMatch[1].trim() : "Pubblico";
+      const html = `<!DOCTYPE html><html lang="it"><head><meta charset="UTF-8"><title>Brochure Slot ${slotNum} — ${authorName}</title><style>body{background:#111;color:#fff;font-family:sans-serif;padding:24px}</style></head><body><nav><button id="tab1">Menu</button><button id="tab2">Contatti</button></nav><main><h1>Birrificio Ibleo (Slot ${slotNum})</h1><p>Prompt di ${authorName} — IPA Iblea 6 € e Tagliere Ragusano 14 €.</p><script>document.getElementById("tab2").onclick=()=>{document.body.dataset.tab="contatti"}</script></main></body></html>`;
+      return new Response(
+        JSON.stringify({
+          model: "google/gemini-3-flash-preview",
+          choices: [{ message: { content: html } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+
+    return fetch(url, init);
+  };
+
+  const app = createSarahLiveApp({
+    dataDir: dir,
+    coraApi: coraMock.url,
+    env: {
+      SARAH_LIVE_PASSWORD: "brochure-pass",
+      MARTLLM_BUZZ_KEY: "test-martllm",
+      OPENROUTER_CORA_KEY: "test-openrouter",
+    },
+    fetchImpl: llmFetch,
+    enablePoller: false,
+  });
+  const baseUrl = await new Promise((r) => app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`)));
+  t.after(() => app.close());
+
+  const loginRes = await fetch(`${baseUrl}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "brochure-pass" }),
+  });
+  const cookie = loginRes.headers.get("set-cookie").split(";")[0];
+
+  // 1. Open brochure phase -> auto-enables LIVE PALCO and exposes brochure.active on public status
+  const phaseRes = await fetch(`${baseUrl}/api/sarah-live/brochure/phase`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ active: true }),
+  });
+  assert.equal(phaseRes.status, 200);
+  const pubStatus1 = await (await fetch(`${baseUrl}/api/sarah-live/public/status`)).json();
+  assert.equal(pubStatus1.liveStageOnly, true);
+  assert.equal(pubStatus1.brochure.active, true);
+
+  // 2. Upload handwritten paper photo -> served publicly with CORP cross-origin
+  const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const photoRes = await fetch(`${baseUrl}/api/sarah-live/brochure/photo`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ dataUrl: tinyPng, filename: "menu-foglio.png" }),
+  });
+  assert.equal(photoRes.status, 201);
+  const photoServe = await fetch(`${baseUrl}/api/sarah-live/public/brochure/photo`);
+  assert.equal(photoServe.status, 200);
+  assert.equal(photoServe.headers.get("content-type"), "image/png");
+  assert.equal(photoServe.headers.get("cross-origin-resource-policy"), "cross-origin");
+
+  // 3. Audience submits 4 prompts via /sarah (including a long 520-char prompt > old 400 limit)
+  const longPrompt = "Crea una brochure editoriale calda da birrificio siciliano con navigazione a schede tra Birre alla Spina, Taglieri e Come Arrivare, filtro per gradazione alcolica e un selettore rapido del tavolo per preparare il messaggio di prenotazione. " + "Dettagli chiari e tipografia ad alto contrasto leggibile al pub. ".repeat(5);
+  assert.ok(longPrompt.length > 450 && longPrompt.length <= 800);
+
+  const prompts = [
+    { name: "Marco", question: longPrompt, visitorId: "vis_marco" },
+    { name: "Giulia", question: "Versione minimal mobile-first con tab Menu/Orari/Prenota e tasto WhatsApp diretto.", visitorId: "vis_giulia" },
+    { name: "Luca", question: "Stile fanzine punk bianco-nero-arancio con schede espandibili e badge birre locali.", visitorId: "vis_luca" },
+    { name: "Elena", question: "Stile elegante da enoteca con abbinamenti birra-tagliere cliccabili.", visitorId: "vis_elena" },
+  ];
+  for (const item of prompts) {
+    const qRes = await fetch(`${baseUrl}/api/sarah-live/public/question`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(item),
+    });
+    assert.equal(qRes.status, 201);
+  }
+
+  // 4. Sarah chooses 3 prompts + optional announcement
+  const selRes = await fetch(`${baseUrl}/api/sarah-live/brochure/select`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ scope: "phase", count: 3, announce: true }),
+  });
+  assert.equal(selRes.status, 200);
+  const selData = await selRes.json();
+  assert.equal(selData.brochure.selectedPrompts.length, 3);
+  assert.ok(selData.activeSpeech?.text.includes("Ho scelto tre prompt"));
+
+  // 5. Generate all 3 navigable brochure artifacts in parallel (async 202 + wait via polling)
+  const genRes = await fetch(`${baseUrl}/api/sarah-live/brochure/generate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({}),
+  });
+  assert.equal(genRes.status, 202);
+  const { runId } = await genRes.json();
+  assert.ok(runId);
+
+  let finalBrochure = null;
+  for (let i = 0; i < 40; i += 1) {
+    const st = await (await fetch(`${baseUrl}/api/sarah-live/state`, { headers: { Cookie: cookie } })).json();
+    if (st.state.brochure.status === "ready") {
+      finalBrochure = st.state.brochure;
+      break;
+    }
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.ok(finalBrochure, "brochure generation should complete to ready");
+  assert.equal(finalBrochure.artifacts.length, 3);
+  assert.ok(finalBrochure.artifacts.every((a) => a.status === "ready"));
+  assert.equal(finalBrochure.photoAnalysis.title, "Birrificio Ibleo — Menu Serata");
+
+  // 6. Verify all 3 HTML artifacts + index are publicly served with strict CSP
+  for (const slot of ["1", "2", "3", "index"]) {
+    const htmlRes = await fetch(`${baseUrl}/api/sarah-live/public/brochures/${runId}/${slot}`);
+    assert.equal(htmlRes.status, 200);
+    assert.match(htmlRes.headers.get("content-type"), /text\/html/);
+    assert.match(htmlRes.headers.get("content-security-policy"), /connect-src 'none'/);
+    const bodyText = await htmlRes.text();
+    assert.match(bodyText, /<!DOCTYPE html>/i);
+    assert.match(bodyText, /Birrificio Ibleo/i);
+  }
+
+  // 7. Public status now lists the 3 ready brochure links
+  const pubStatus2 = await (await fetch(`${baseUrl}/api/sarah-live/public/status`)).json();
+  assert.equal(pubStatus2.brochure.readyArtifacts.length, 3);
+  assert.ok(pubStatus2.brochure.indexUrl.includes(runId));
+
+  // 8. Stage showcase control switches modes cleanly
+  const scRes = await fetch(`${baseUrl}/api/sarah-live/brochure/showcase`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Cookie: cookie },
+    body: JSON.stringify({ mode: "artifact", activeSlot: 2, viewport: "mobile" }),
+  });
+  assert.equal(scRes.status, 200);
+  const scData = await scRes.json();
+  assert.equal(scData.showcase.mode, "artifact");
+  assert.equal(scData.showcase.activeSlot, 2);
+  assert.equal(scData.showcase.viewport, "mobile");
+
+  // 9. Cora artifacts PUT was called for source photo + 3 brochures + index
+  await new Promise((r) => setTimeout(r, 50));
+  assert.ok(coraPuts.some((p) => p.path.includes("brochure-1.html")));
+  assert.ok(coraPuts.some((p) => p.path.includes("brochure-2.html")));
+  assert.ok(coraPuts.some((p) => p.path.includes("brochure-3.html")));
+  assert.ok(coraPuts.some((p) => p.path.includes("index.html")));
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import { Ban, Check, Send } from 'lucide-react'
+import { Ban, Check, ExternalLink, Send } from 'lucide-react'
 import { sarahContent as t } from '@/content/sarah'
 import { markSarahVisitorLocallyBanned, syncSarahVisitorId } from '@/lib/sarahVisitor'
 
@@ -15,11 +15,28 @@ interface SentStageMessage {
   status: 'sending' | 'delivered'
 }
 
+export interface PublicBrochureStatus {
+  active: boolean
+  hasPhoto?: boolean
+  status?: string
+  runId?: string
+  selectedCount?: number
+  indexUrl?: string
+  readyArtifacts?: Array<{
+    slot: number
+    author: string
+    title: string
+    prompt: string
+    url: string
+  }>
+}
+
 interface SarahLiveQueueChatProps {
   apiOrigin: string
   visitorId: string
   banned?: boolean
   chatEpoch?: number
+  brochure?: PublicBrochureStatus | null
   draftPrompt?: { id: number; text: string } | null
   onBanned?: () => void
   onModeDisabled?: () => void
@@ -57,12 +74,16 @@ export function SarahLiveQueueChat({
   visitorId,
   banned = false,
   chatEpoch = 1,
+  brochure = null,
   draftPrompt,
   onBanned,
   onModeDisabled,
   className = '',
 }: SarahLiveQueueChatProps) {
   const q = t.stageQueue
+  const brochureActive = Boolean(brochure?.active)
+  const readyBrochures = brochure?.readyArtifacts || []
+  const resolveUrl = (rel: string) => (!rel ? "" : /^https?:\/\//i.test(rel) ? rel : `${apiOrigin}${rel.startsWith("/") ? rel : `/${rel}`}`)
   const [messages, setMessages] = useState<SentStageMessage[]>(loadSavedMessages)
   const [name, setName] = useState<string>(() => {
     if (typeof window === 'undefined') return ''
@@ -291,7 +312,52 @@ export function SarahLiveQueueChat({
       className={`flex flex-col bg-[#080808] text-foreground ${className}`}
     >
       <div className="shrink-0 px-4 py-3 bg-[#0F0F0F] border-b border-dashed border-border space-y-2.5">
-        <p className="font-sans text-xs sm:text-sm text-foreground/90 leading-relaxed">{q.banner}</p>
+        {brochureActive ? (
+          <div
+            data-testid="live-brochure-banner"
+            className="flex items-start gap-2.5 border border-neon-green/60 border-l-2 border-l-neon-green bg-[#071007] px-3 py-2"
+          >
+            <span className="shrink-0 font-mono text-[11px] font-bold text-neon-green pt-0.5">
+              {q.brochureBadge}
+            </span>
+            <p className="font-sans text-xs sm:text-[13px] font-semibold text-foreground leading-snug">
+              {q.brochureBanner}
+            </p>
+          </div>
+        ) : (
+          <p className="font-sans text-xs sm:text-sm text-foreground/90 leading-relaxed">{q.banner}</p>
+        )}
+        {readyBrochures.length > 0 && (
+          <div
+            data-testid="live-brochure-links"
+            className="flex flex-wrap items-center gap-1.5 border border-primary/50 bg-[#0A0A0A] px-3 py-2 font-mono text-[11px]"
+          >
+            <span className="text-primary font-bold mr-1">{q.readyBrochuresLabel}</span>
+            {readyBrochures.map((item) => (
+              <a
+                key={`pub-art-${item.slot}`}
+                href={resolveUrl(item.url)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 border border-neon-green/60 bg-black px-2 py-0.5 text-neon-green hover:bg-neon-green hover:text-black font-semibold transition-colors"
+              >
+                <span>#{item.slot} {item.author}</span>
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+            ))}
+            {brochure?.indexUrl && (
+              <a
+                href={resolveUrl(brochure.indexUrl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="ml-auto inline-flex items-center gap-1 text-primary underline underline-offset-2 hover:text-foreground"
+              >
+                <span>{q.openAllBrochuresLabel}</span>
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+            )}
+          </div>
+        )}
         <div
           data-testid="live-conduct-banner"
           role="note"
@@ -321,7 +387,7 @@ export function SarahLiveQueueChat({
               <span className="font-mono text-neon-pink mr-2" aria-hidden="true">
                 ?&gt;
               </span>
-              {q.emptyLead}
+              {brochureActive ? q.brochureEmptyLead : q.emptyLead}
             </p>
             <p className="font-sans text-xs sm:text-sm text-muted-foreground leading-relaxed flex items-start gap-2">
               <span
@@ -418,7 +484,7 @@ export function SarahLiveQueueChat({
               nameError ? 'border-neon-pink' : 'border-border'
             }`}
           />
-          {question.length >= 300 && (
+          {question.length >= 550 && (
             <span className="ml-auto font-mono text-[11px] text-muted-foreground tabular-nums">
               {question.length}/{q.maxChars}
             </span>
@@ -436,8 +502,8 @@ export function SarahLiveQueueChat({
             }}
             onKeyDown={onTextareaKeyDown}
             maxLength={q.maxChars}
-            placeholder={q.questionPlaceholder}
-            aria-label={q.questionPlaceholder}
+            placeholder={brochureActive ? q.brochurePlaceholder : q.questionPlaceholder}
+            aria-label={brochureActive ? q.brochurePlaceholder : q.questionPlaceholder}
             className="flex-1 min-w-0 resize-none bg-black border border-border px-3 py-2.5 font-sans text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary"
           />
           <button

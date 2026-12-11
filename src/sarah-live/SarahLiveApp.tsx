@@ -6,7 +6,7 @@ import { api, ApiError } from './lib/api'
 import { SarahVoicePlayer, SonioxMicController, type MicMode } from './lib/audio'
 import { captionWindowForLiveRoom } from './lib/captions'
 import { playBlinkPing, playFloorGrantedChirp, playKillSwitchCut } from './lib/soundFx'
-import type { AudioTelemetry, Capabilities, LiveCaption, LiveSessionState, VoiceOption } from './types'
+import type { AudioTelemetry, BrochureShowcaseMode, Capabilities, LiveCaption, LiveSessionState, VoiceOption } from './types'
 
 const ZERO_TELEMETRY: AudioTelemetry = {
   speaking: false,
@@ -338,19 +338,37 @@ export default function App() {
     scheduleCaptionHide,
   ])
 
-  // Auto-evaluate debate when new transcript lines arrive and autoEvaluate is on
+  // Auto-evaluate debate on meaningful stage utterances (ignores 1-word fillers, reacts fast when called "Sarah")
   useEffect(() => {
     if (!state || !capabilities?.llm) return
     if (!state.settings.autoEvaluate) return
     if (micMode === 'off' && !isRegiaStandalone && !regiaOpen) return
     if (state.stage.status === 'speaking' || state.pendingRequest) return
-    const roomEntries = state.transcript.filter((t) => t.role !== 'sarah').length
-    if (roomEntries < lastEvaluatedCountRef.current) {
-      lastEvaluatedCountRef.current = roomEntries
+
+    const roomEntries = state.transcript.filter((t) => t.role !== 'sarah')
+    if (roomEntries.length < lastEvaluatedCountRef.current) {
+      lastEvaluatedCountRef.current = roomEntries.length
     }
+    const newEntries = roomEntries.slice(lastEvaluatedCountRef.current)
+    if (newEntries.length === 0) return
+
+    const meaningful = newEntries.filter((e) => {
+      const clean = e.text.replace(/\s+/g, ' ').trim()
+      if (!clean) return false
+      if (/\b(?:sarah|sara)\b/i.test(clean) || clean.includes('?')) return true
+      const words = clean.split(/\s+/).filter(Boolean)
+      return words.length >= 3 && clean.length >= 12
+    })
+    if (meaningful.length === 0) return
+
+    const directSarahCall = meaningful.some((e) => /\b(?:sarah|sara)\b/i.test(e.text))
+    const totalWords = meaningful.reduce((sum, e) => sum + e.text.trim().split(/\s+/).length, 0)
     const now = Date.now()
-    if (roomEntries >= lastEvaluatedCountRef.current + 2 && now - lastEvalAtRef.current > 18000) {
-      lastEvaluatedCountRef.current = roomEntries
+    const readyForDirect = directSarahCall && now - lastEvalAtRef.current > 4500
+    const readyForSpontaneous = meaningful.length >= 2 && totalWords >= 12 && now - lastEvalAtRef.current > 16000
+
+    if (readyForDirect || readyForSpontaneous) {
+      lastEvaluatedCountRef.current = roomEntries.length
       lastEvalAtRef.current = now
       api
         .evaluateDebate({ force: false })
@@ -720,6 +738,19 @@ export default function App() {
     }
   }, [fetchState, notifyPeers])
 
+  const handleChangeBrochureShowcase = useCallback(
+    async (patch: { mode?: BrochureShowcaseMode; activeSlot?: number; viewport?: 'desktop' | 'mobile' }) => {
+      try {
+        await api.updateBrochureShowcase(patch)
+        await fetchState()
+        notifyPeers()
+      } catch (err) {
+        setNotice(err instanceof Error ? err.message : 'Errore aggiornamento proiezione brochure.')
+      }
+    },
+    [fetchState, notifyPeers]
+  )
+
   const handleToggleEmbedAutoSync = useCallback(async () => {
     const next = !(state?.settings.embedAutoSync ?? true)
     setBusyAction(next ? 'Attivazione auto-sync /sarah...' : 'Disattivazione auto-sync /sarah...')
@@ -858,6 +889,9 @@ export default function App() {
         onSyncAudience={handleSyncAudience}
         onToggleEmbedAutoSync={handleToggleEmbedAutoSync}
         onRefreshState={fetchState}
+        onSetBusy={setBusyAction}
+        onSetNotice={setNotice}
+        onNotifyPeers={notifyPeers}
       />
     )
   }
@@ -881,6 +915,7 @@ export default function App() {
         onGrantFloor={() => handleGrantFloor()}
         onDismissRequest={handleDismissRequest}
         onKillSwitch={handleKillSwitch}
+        onChangeBrochureShowcase={handleChangeBrochureShowcase}
       />
 
       {regiaOpen && (
@@ -915,6 +950,9 @@ export default function App() {
             onSyncAudience={handleSyncAudience}
             onToggleEmbedAutoSync={handleToggleEmbedAutoSync}
             onRefreshState={fetchState}
+            onSetBusy={setBusyAction}
+            onSetNotice={setNotice}
+            onNotifyPeers={notifyPeers}
           />
         </div>
       )}

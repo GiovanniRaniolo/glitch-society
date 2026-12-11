@@ -46,6 +46,31 @@ function defaultArtifactFilename(date = new Date()) {
   return `trascrizioni/sarah-live-${formatRomeDate(date)}.md`;
 }
 
+function defaultBrochureState() {
+  return {
+    active: false,
+    openedAt: 0,
+    photo: null,
+    photoAnalysis: null,
+    status: "idle",
+    selectionId: "",
+    selectedAt: 0,
+    announcement: "",
+    selectedPrompts: [],
+    runId: "",
+    generatedAt: 0,
+    lastError: "",
+    artifacts: [],
+    showcase: {
+      mode: "off",
+      activeSlot: 1,
+      viewport: "desktop",
+      updatedAt: 0,
+    },
+    publicShareReady: false,
+  };
+}
+
 function defaultState() {
   const now = Date.now();
   return {
@@ -92,6 +117,7 @@ function defaultState() {
       lastError: "",
       dirtyCount: 0,
     },
+    brochure: defaultBrochureState(),
   };
 }
 
@@ -187,6 +213,16 @@ export class LiveStorage {
           : (Array.isArray(raw.cues) && raw.cues.length > 0 ? raw.cues : base.cues),
         audience: Array.isArray(raw.audience) ? raw.audience : [],
         bannedUsers: Array.isArray(raw.bannedUsers) ? raw.bannedUsers : [],
+        brochure: {
+          ...base.brochure,
+          ...(raw.brochure || {}),
+          selectedPrompts: Array.isArray(raw.brochure?.selectedPrompts) ? raw.brochure.selectedPrompts : [],
+          artifacts: Array.isArray(raw.brochure?.artifacts) ? raw.brochure.artifacts : [],
+          showcase: {
+            ...base.brochure.showcase,
+            ...(raw.brochure?.showcase || {}),
+          },
+        },
       };
       if (shouldMigrateCues) {
         next.revision = (Number(next.revision) || 1) + 1;
@@ -564,9 +600,10 @@ export class LiveStorage {
     question = "",
     sarahChatReply = "",
     source = "manual",
+    kind = "",
     createdAt = 0,
   }) {
-    const cleanQ = String(question || "").replace(/\s+/g, " ").trim().slice(0, 600);
+    const cleanQ = String(question || "").replace(/\s+/g, " ").trim().slice(0, 800);
     if (!cleanQ) return null;
     const cleanReply = String(sarahChatReply || "").trim().slice(0, 800);
     if (externalId) {
@@ -589,6 +626,14 @@ export class LiveStorage {
       sarahChatReply: cleanReply,
       status: "new",
       source: source === "cora-embed" ? "cora-embed" : source === "live-public" ? "live-public" : "manual",
+      kind:
+        kind === "brochure-prompt"
+          ? "brochure-prompt"
+          : kind === "question"
+            ? "question"
+            : this.state.brochure?.active && source !== "cora-embed"
+              ? "brochure-prompt"
+              : "question",
       createdAt: Number.isFinite(ts) && ts > 0 ? ts : Date.now(),
     };
     this.state.audience.unshift(item);
@@ -756,6 +801,322 @@ export class LiveStorage {
       audience: this.state.audience,
       bannedUsers: this.state.bannedUsers,
     };
+  }
+
+  brochuresDir() {
+    const dir = join(this.dataDir, "brochures");
+    mkdirSync(dir, { recursive: true });
+    return dir;
+  }
+
+  ensureBrochureState() {
+    if (!this.state.brochure) {
+      this.state.brochure = defaultBrochureState();
+    }
+    if (!this.state.brochure.showcase) {
+      this.state.brochure.showcase = defaultBrochureState().showcase;
+    }
+    return this.state.brochure;
+  }
+
+  updateBrochurePhase({ active, publicShareReady, reset = false, clearPhoto = false } = {}) {
+    const b = this.ensureBrochureState();
+    if (reset) {
+      const keptPhoto = clearPhoto ? null : b.photo;
+      const keptAnalysis = clearPhoto ? null : b.photoAnalysis;
+      const keptActive = typeof active === "boolean" ? active : b.active;
+      const keptOpenedAt = keptActive ? (b.openedAt || Date.now()) : 0;
+      this.state.brochure = {
+        ...defaultBrochureState(),
+        active: keptActive,
+        openedAt: keptOpenedAt,
+        photo: keptPhoto,
+        photoAnalysis: keptAnalysis,
+      };
+      this.touch();
+      return this.state.brochure;
+    }
+    if (typeof active === "boolean") {
+      b.active = active;
+      if (active) {
+        b.openedAt = Date.now();
+      }
+    }
+    if (typeof publicShareReady === "boolean") {
+      b.publicShareReady = publicShareReady;
+    }
+    this.touch();
+    return b;
+  }
+
+  setBrochurePhoto({ buffer, mimeType, ext, filename = "foglio.jpg", sizeBytes = 0, width = 0, height = 0 }) {
+    const b = this.ensureBrochureState();
+    const safeExt = ["jpg", "png", "webp"].includes(ext) ? ext : "jpg";
+    const fileNameOnDisk = `source-photo.${safeExt}`;
+    const fullPath = join(this.brochuresDir(), fileNameOnDisk);
+    writeFileSync(fullPath, buffer);
+    const uploadedAt = Date.now();
+    b.photo = {
+      filename: String(filename || fileNameOnDisk).slice(0, 120),
+      mimeType: String(mimeType || "image/jpeg"),
+      ext: safeExt,
+      localFile: fileNameOnDisk,
+      sizeBytes: Number(sizeBytes || buffer.length),
+      width: Number(width) || 0,
+      height: Number(height) || 0,
+      coraPath: "",
+      publicUrl: `/api/sarah-live/public/brochure/photo?v=${uploadedAt}`,
+      uploadedAt,
+    };
+    b.photoAnalysis = null;
+    b.lastError = "";
+    this.touch();
+    return b.photo;
+  }
+
+  readBrochurePhoto() {
+    const b = this.ensureBrochureState();
+    if (!b.photo?.localFile) return null;
+    const safeFile = String(b.photo.localFile).replace(/[^a-zA-Z0-9._-]/g, "");
+    const fullPath = join(this.brochuresDir(), safeFile);
+    if (!existsSync(fullPath)) return null;
+    const buffer = readFileSync(fullPath);
+    return {
+      buffer,
+      mimeType: b.photo.mimeType || "image/jpeg",
+      dataUrl: `data:${b.photo.mimeType || "image/jpeg"};base64,${buffer.toString("base64")}`,
+    };
+  }
+
+  setBrochurePhotoAnalysis(analysis) {
+    const b = this.ensureBrochureState();
+    b.photoAnalysis = analysis || null;
+    this.touch();
+    return b.photoAnalysis;
+  }
+
+  setBrochureSelection({ selectedPrompts = [], announcement = "", selectionId = "" } = {}) {
+    const b = this.ensureBrochureState();
+    const normalized = selectedPrompts.slice(0, 3).map((item, idx) => ({
+      slot: idx + 1,
+      audienceId: String(item.audienceId || ""),
+      name: String(item.name || "Ospite").slice(0, 60),
+      prompt: String(item.prompt || "").slice(0, 800),
+      reason: String(item.reason || "").slice(0, 220),
+    }));
+    b.selectionId = selectionId || uid("bsel");
+    b.selectedAt = Date.now();
+    b.selectedPrompts = normalized;
+    b.announcement = String(announcement || "").slice(0, 600);
+    b.status = normalized.length > 0 ? "selected" : "idle";
+    b.lastError = "";
+    b.publicShareReady = false;
+    b.artifacts = normalized.map((p) => ({
+      slot: p.slot,
+      audienceId: p.audienceId,
+      author: p.name,
+      prompt: p.prompt,
+      reason: p.reason,
+      status: "pending",
+      title: "",
+      summary: "",
+      model: "",
+      durationMs: 0,
+      error: "",
+      localFile: "",
+      publicUrl: "",
+      coraPath: "",
+      generatedAt: 0,
+    }));
+    this.touch();
+    return b;
+  }
+
+  updateBrochureManualSelection({ audienceIds = [] } = {}) {
+    const ids = (Array.isArray(audienceIds) ? audienceIds : [])
+      .map((id) => String(id || "").trim())
+      .filter(Boolean);
+    const uniqueIds = [...new Set(ids)].slice(0, 3);
+    const selectedPrompts = [];
+    for (const id of uniqueIds) {
+      const q = this.state.audience.find((item) => item.id === id);
+      if (!q) continue;
+      const existing = this.ensureBrochureState().selectedPrompts.find((p) => p.audienceId === id);
+      selectedPrompts.push({
+        audienceId: q.id,
+        name: q.name || "Ospite",
+        prompt: q.question,
+        reason: existing?.reason || "Selezionato dalla regia.",
+      });
+    }
+    return this.setBrochureSelection({
+      selectedPrompts,
+      announcement:
+        selectedPrompts.length > 0
+          ? `Pronti con ${selectedPrompts.length} prompt scelti: ${selectedPrompts.map((p) => p.name).join(", ")}. Vediamo cosa ne esce.`
+          : "",
+    });
+  }
+
+  startBrochureGenerationRun({ runId = "", slots = null } = {}) {
+    const b = this.ensureBrochureState();
+    const targetSlots = Array.isArray(slots) && slots.length > 0 ? new Set(slots.map(Number)) : null;
+    const activeRunId = targetSlots && b.runId ? b.runId : (runId || uid("brun"));
+    b.runId = activeRunId;
+    b.status = "generating";
+    b.lastError = "";
+    if (!Array.isArray(b.artifacts) || b.artifacts.length === 0) {
+      b.artifacts = b.selectedPrompts.map((p) => ({
+        slot: p.slot,
+        audienceId: p.audienceId,
+        author: p.name,
+        prompt: p.prompt,
+        reason: p.reason,
+        status: "pending",
+        title: "",
+        summary: "",
+        model: "",
+        durationMs: 0,
+        error: "",
+        localFile: "",
+        publicUrl: "",
+        coraPath: "",
+        generatedAt: 0,
+      }));
+    }
+    for (const art of b.artifacts) {
+      if (!targetSlots || targetSlots.has(art.slot)) {
+        art.status = "generating";
+        art.error = "";
+      }
+    }
+    this.touch();
+    return { runId: activeRunId, brochure: b };
+  }
+
+  completeBrochureArtifact({ runId, slot, html, title = "", summary = "", model = "", durationMs = 0, coraPath = "" }) {
+    const b = this.ensureBrochureState();
+    const safeRun = String(runId || b.runId || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    const numSlot = Number(slot);
+    const runDir = join(this.brochuresDir(), safeRun);
+    mkdirSync(runDir, { recursive: true });
+    const fileName = `brochure-${numSlot}.html`;
+    writeFileSync(join(runDir, fileName), html, "utf8");
+
+    const art = b.artifacts.find((a) => a.slot === numSlot);
+    if (art) {
+      art.status = "ready";
+      art.title = String(title || `Brochure #${numSlot}`).slice(0, 120);
+      art.summary = String(summary || "").slice(0, 220);
+      art.model = String(model || "").slice(0, 80);
+      art.durationMs = Number(durationMs) || 0;
+      art.error = "";
+      art.localFile = `${safeRun}/${fileName}`;
+      art.publicUrl = `/api/sarah-live/public/brochures/${safeRun}/${numSlot}`;
+      if (coraPath) art.coraPath = coraPath;
+      art.generatedAt = Date.now();
+    }
+    this.recomputeBrochureRunStatus();
+    this.touch();
+    return art;
+  }
+
+  failBrochureArtifact({ slot, error = "Errore generazione brochure." }) {
+    const b = this.ensureBrochureState();
+    const numSlot = Number(slot);
+    const art = b.artifacts.find((a) => a.slot === numSlot);
+    if (art) {
+      art.status = "error";
+      art.error = String(error || "Errore generazione brochure.").slice(0, 240);
+    }
+    this.recomputeBrochureRunStatus();
+    this.touch();
+    return art;
+  }
+
+  recomputeBrochureRunStatus() {
+    const b = this.ensureBrochureState();
+    const stillRunning = b.artifacts.some((a) => a.status === "generating" || a.status === "pending");
+    if (stillRunning) {
+      b.status = "generating";
+      return;
+    }
+    const readyCount = b.artifacts.filter((a) => a.status === "ready").length;
+    if (readyCount > 0) {
+      b.status = "ready";
+      b.generatedAt = Date.now();
+      b.publicShareReady = true;
+      const errItems = b.artifacts.filter((a) => a.status === "error");
+      b.lastError = errItems.length > 0 ? `${errItems.length} artefatto/i con errore: ${errItems[0].error}` : "";
+    } else if (b.artifacts.length > 0) {
+      b.status = "error";
+      b.lastError = b.artifacts[0]?.error || "Generazione fallita.";
+    }
+  }
+
+  saveBrochureIndex({ runId, html }) {
+    const safeRun = String(runId || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!safeRun) return "";
+    const runDir = join(this.brochuresDir(), safeRun);
+    mkdirSync(runDir, { recursive: true });
+    writeFileSync(join(runDir, "index.html"), html, "utf8");
+    return `/api/sarah-live/public/brochures/${safeRun}/index`;
+  }
+
+  readBrochureHtml(runId, slotOrIndex) {
+    const safeRun = String(runId || "").replace(/[^a-zA-Z0-9_-]/g, "");
+    if (!safeRun) return null;
+    const key = String(slotOrIndex || "").trim().toLowerCase();
+    let filename = "";
+    if (key === "index" || key === "index.html") {
+      filename = "index.html";
+    } else if (/^[1-3](?:.html)?$/.test(key)) {
+      filename = `brochure-${key[0]}.html`;
+    } else {
+      return null;
+    }
+    const fullPath = join(this.brochuresDir(), safeRun, filename);
+    if (!existsSync(fullPath)) return null;
+    return readFileSync(fullPath, "utf8");
+  }
+
+  updateBrochureShowcase({ mode, activeSlot, viewport } = {}) {
+    const b = this.ensureBrochureState();
+    const validModes = new Set(["off", "photo", "prompts", "grid", "artifact"]);
+    if (mode && validModes.has(mode)) {
+      b.showcase.mode = mode;
+    }
+    if (activeSlot !== undefined) {
+      const n = Number(activeSlot);
+      if (n >= 1 && n <= 3) b.showcase.activeSlot = n;
+    }
+    if (viewport === "desktop" || viewport === "mobile") {
+      b.showcase.viewport = viewport;
+    }
+    b.showcase.updatedAt = Date.now();
+    this.touch();
+    return b.showcase;
+  }
+
+  async saveBrochureFileToCora(relPath, body, contentType) {
+    if (!this.coraApi) return { ok: false, localOnly: true };
+    const folder = this.state.settings.artifactFolder;
+    const qs = new URLSearchParams();
+    if (folder) qs.set("folder", folder);
+    qs.set("path", relPath);
+    try {
+      const res = await this.fetchImpl(`${this.coraApi}/file?${qs.toString()}`, {
+        method: "PUT",
+        headers: { "Content-Type": contentType },
+        body,
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return { ok: false, error: data.error || `CORA_API HTTP ${res.status}` };
+      return { ok: true, path: relPath, version: String(data.version || ""), folder: String(data.folder || folder || "self") };
+    } catch (error) {
+      return { ok: false, error: String(error?.message || error).slice(0, 180) };
+    }
   }
 
   scheduleArtifactSync() {

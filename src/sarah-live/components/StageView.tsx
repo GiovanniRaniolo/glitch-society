@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ExternalLink, Mic, MicOff, Power, Radio, Sliders, Square, Volume2, VolumeX } from 'lucide-react'
-import type { AudioTelemetry, Capabilities, LiveCaption, LiveSessionState } from '../types'
+import type { AudioTelemetry, BrochureShowcaseMode, Capabilities, LiveCaption, LiveSessionState } from '../types'
+import { BrochureStageOverlay } from './BrochureStageOverlay'
 import type { MicMode } from '../lib/audio'
 import { SarahCanvas8Bit } from './SarahCanvas8Bit'
 
@@ -21,6 +22,11 @@ interface StageViewProps {
   onGrantFloor: () => void
   onDismissRequest: () => void
   onKillSwitch: () => void
+  onChangeBrochureShowcase: (patch: {
+    mode?: BrochureShowcaseMode
+    activeSlot?: number
+    viewport?: 'desktop' | 'mobile'
+  }) => void
 }
 
 function formatClock(date: Date) {
@@ -48,6 +54,7 @@ export function StageView({
   onGrantFloor,
   onDismissRequest,
   onKillSwitch,
+  onChangeBrochureShowcase,
 }: StageViewProps) {
   const [clock, setClock] = useState(() => formatClock(new Date()))
   const transcriptEndRef = useRef<HTMLDivElement | null>(null)
@@ -216,7 +223,17 @@ export function StageView({
         </div>
       </header>
 
-      {/* Main 16:9 Stage Projection Grid */}
+      {/* Main 16:9 Stage Projection Grid (or Brochure Showcase) */}
+      {state.brochure && state.brochure.showcase?.mode && state.brochure.showcase.mode !== 'off' ? (
+        <main className="relative flex-1 min-h-0 p-3 sm:p-4 flex flex-col overflow-hidden">
+          <BrochureStageOverlay
+            brochure={state.brochure}
+            pureStage={pureStage}
+            onChangeShowcase={onChangeBrochureShowcase}
+          />
+          {subtitleOverlay}
+        </main>
+      ) : (
       <main className="flex-1 min-h-0 p-3 sm:p-4 lg:p-4 xl:p-5 grid grid-cols-1 lg:grid-cols-12 gap-3 lg:gap-4">
         {/* LEFT COLUMN: MAIN 8-BIT CRT FEED + OVERLAY SUBTITLES + BLINK ALERT */}
         <section className={`${hasAside ? 'lg:col-span-8 xl:col-span-9' : 'lg:col-span-12'} flex flex-col gap-3 min-h-0 overflow-hidden`}>
@@ -373,6 +390,7 @@ export function StageView({
         </aside>
         )}
       </main>
+      )}
     </div>
   )
 }

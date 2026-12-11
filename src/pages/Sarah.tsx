@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { Header, Footer } from '@/components/sections'
 import { PageMeta } from '@/components/PageMeta'
-import { SarahLiveQueueChat } from '@/components/SarahLiveQueueChat'
+import { SarahLiveQueueChat, type PublicBrochureStatus } from '@/components/SarahLiveQueueChat'
 import { sarahContent as t } from '@/content/sarah'
 import { resolveApiOrigin } from '@/sarah-live/lib/api'
 import {
@@ -36,6 +36,7 @@ const Sarah = () => {
   const [chatEpoch, setChatEpoch] = useState<number>(1)
   const [visitorId] = useState<string>(() => getOrCreateSarahVisitorId())
   const [banned, setBanned] = useState<boolean>(() => isSarahVisitorLocallyBanned())
+  const [brochureStatus, setBrochureStatus] = useState<PublicBrochureStatus | null>(null)
   const [draftPrompt, setDraftPrompt] = useState<{ id: number; text: string } | null>(null)
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null)
   const [isDesktop, setIsDesktop] = useState<boolean>(() =>
@@ -61,6 +62,7 @@ const Sarah = () => {
           chatEpoch?: number
           banned?: boolean
           bannedAt?: number
+          brochure?: PublicBrochureStatus
         }
         if (active) {
           setChannelMode(data.liveStageOnly ? 'stage-only' : 'embed')
@@ -70,6 +72,9 @@ const Sarah = () => {
           if (data.banned) {
             markSarahVisitorLocallyBanned(data.bannedAt)
             setBanned(true)
+          }
+          if (data.brochure) {
+            setBrochureStatus(data.brochure)
           }
         }
       } catch {
@@ -244,7 +249,7 @@ const Sarah = () => {
                     className="btn-hard w-full sm:w-auto sm:min-w-[260px] inline-flex items-center justify-center gap-2.5 bg-primary text-black border border-primary px-6 py-3.5 font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   >
                     <MessageSquare className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{isStageOnly ? t.mobileChat.liveOpenLabel : t.mobileChat.openLabel}</span>
+                    <span>{isStageOnly ? (brochureStatus?.active ? t.mobileChat.brochureOpenLabel : t.mobileChat.liveOpenLabel) : t.mobileChat.openLabel}</span>
                   </button>
                 )}
               </div>
@@ -385,6 +390,7 @@ const Sarah = () => {
                       visitorId={visitorId}
                       banned={banned}
                       chatEpoch={chatEpoch}
+                      brochure={brochureStatus}
                       draftPrompt={draftPrompt}
                       onBanned={() => {
                         markSarahVisitorLocallyBanned()
@@ -443,10 +449,10 @@ const Sarah = () => {
             <aside className="lg:col-span-4 lg:row-start-2 space-y-6">
               <div className="border border-dashed border-border bg-card/80 p-4 sm:p-5">
                 <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-foreground/90 mb-3">
-                  {t.prompts.heading}
+                  {isStageOnly && brochureStatus?.active ? t.prompts.brochureHeading : t.prompts.heading}
                 </h2>
                 <ul className="space-y-2.5">
-                  {t.prompts.items.map((prompt, idx) => {
+                  {(isStageOnly && brochureStatus?.active ? t.prompts.brochureItems : t.prompts.items).map((prompt, idx) => {
                     const copied = copiedIdx === idx
                     return (
                       <li

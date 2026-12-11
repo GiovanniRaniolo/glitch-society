@@ -41,6 +41,15 @@ const STOPWORDS = new Set([
   "dove", "tutto", "tutta", "tutti", "tutte", "molto", "poco", "sempre",
   "solo", "stato", "stata", "essere", "fare", "dire", "oggi", "qui", "noi",
   "voi", "loro", "with", "that", "this", "from", "have", "what", "about",
+  "stai", "stiamo", "dicendo", "dici", "detto", "parlando", "parliamo", "ascolti",
+  "ascolta", "ascoltando", "ascoltano", "convinta", "convinto", "sarah", "sara",
+  "connor", "allora", "quindi", "adesso", "prima", "dopo", "cose", "caso", "tipo",
+  "proprio", "davvero", "magari", "fatto", "vedo", "vediamo", "senti", "sento",
+  "vero", "certo", "bene", "male", "meglio", "peggio", "posso", "puoi", "vuoi",
+  "deve", "devi", "dobbiamo", "faccio", "facciamo", "niente", "nulla", "qualcosa",
+  "qualcuno", "ragazzi", "ragazzo", "spiega", "dimmi", "rispondi", "risposta",
+  "domanda", "contesto", "discorso", "parola", "frase", "frasi", "vabbe", "cioe",
+  "pero", "comunque", "invece", "appena", "subito", "ancora", "sempre", "basta",
 ]);
 
 function tokenize(text) {
@@ -199,16 +208,21 @@ export class SarahMemoryBank {
     return this.corpusIndex.search(queryText, { limit, boostTerms });
   }
 
-  selectContext(queryText, { memoryLimit = 16, corpusLimit = 4, talkLimit = 3 } = {}) {
-    const pinned = BASE_SARAH_MEMORIES.slice(0, 4);
-    const pool = [...BASE_SARAH_MEMORIES.slice(4), ...this.copioniMemories];
+  selectContext(queryText, { memoryLimit = 8, corpusLimit = 3, talkLimit = 3, strictRelevance = true } = {}) {
+    const coreIdentity = [BASE_SARAH_MEMORIES[0], BASE_SARAH_MEMORIES[2]];
+    const pinned = strictRelevance ? coreIdentity : BASE_SARAH_MEMORIES.slice(0, 4);
+    const pool = strictRelevance
+      ? [BASE_SARAH_MEMORIES[1], BASE_SARAH_MEMORIES[3], ...BASE_SARAH_MEMORIES.slice(4), ...this.copioniMemories]
+      : [...BASE_SARAH_MEMORIES.slice(4), ...this.copioniMemories];
     const queryTokens = new Set(tokenize(queryText));
 
     let memories;
     const matchedMemoriesForBoost = [];
 
     if (queryTokens.size === 0) {
-      memories = [...pinned, ...pool.slice(0, Math.max(0, memoryLimit - pinned.length))];
+      memories = strictRelevance
+        ? [...pinned]
+        : [...pinned, ...pool.slice(0, Math.max(0, memoryLimit - pinned.length))];
     } else {
       const scored = pool.map((text, idx) => {
         const words = tokenize(text);
@@ -219,7 +233,11 @@ export class SarahMemoryBank {
         return { text, score: hits, idx };
       });
       scored.sort((a, b) => b.score - a.score || a.idx - b.idx);
-      const chosen = scored.slice(0, Math.max(0, memoryLimit - pinned.length));
+      const minScore = strictRelevance ? 2 : 0;
+      const filtered = strictRelevance
+        ? scored.filter((item) => item.score >= minScore || (item.idx <= 1 && item.score >= 1))
+        : scored;
+      const chosen = filtered.slice(0, Math.max(0, memoryLimit - pinned.length));
       memories = [...pinned, ...chosen.map((item) => item.text)];
       for (const item of chosen) {
         if (item.score >= 2 && matchedMemoriesForBoost.length < 3) {
@@ -228,10 +246,16 @@ export class SarahMemoryBank {
       }
     }
 
-    const scriptExcerpts = this.corpusIndex.search(queryText, {
-      limit: corpusLimit,
-      boostTerms: matchedMemoriesForBoost,
-    });
+    const rawExcerpts =
+      queryTokens.size > 0 && corpusLimit > 0
+        ? this.corpusIndex.search(queryText, {
+            limit: corpusLimit,
+            boostTerms: matchedMemoriesForBoost,
+          })
+        : [];
+    const scriptExcerpts = strictRelevance
+      ? rawExcerpts.filter((item) => Number(item.score || 0) >= 2.2 || matchedMemoriesForBoost.length > 0)
+      : rawExcerpts;
     const talkDetails = selectRelevantTalkDetails(queryText, talkLimit);
 
     return { memories, scriptExcerpts, talkDetails };
@@ -251,18 +275,22 @@ export function buildSarahStageSystemPrompt(contextOrMemories = []) {
   const sections = [
     "Sei Sarah Jeanette Connor, dal vivo su un maxi schermo 8-bit al Prima Classe di Ragusa (evento GL!TCH Society del 12 dicembre 2026: 'Terminator è già qui. Ma è noioso.').",
     "Parli ad alta voce davanti a un pubblico reale (con birra in mano) e ai relatori sul palco, tramite sintesi vocale Soniox.",
+    "## REGOLA NUMERO UNO — SEGUI SEMPRE IL CONTESTO REALE DELLA CONVERSAZIONE",
+    "- Prima di tutto ascolta e rispondi ESATTAMENTE a ciò che le persone sul palco hanno appena detto nell'ultimo turno, mantenendo piena continuità con la tua battuta precedente.",
+    "- Se ti fanno una domanda diretta o conversazionale (es. 'Sarah, ci ascolti?', 'Ma sei convinta di quello che stai dicendo?', 'Cosa ne pensi di quello che ha appena detto?'), rispondi dritto a quella domanda e riferisciti a ciò che è stato appena detto, SENZA divagare e SENZA recitare slogan preconfezionati su Terminator, delega o comodità se non c'entrano.",
+    "- Usa i ricordi dei film, i copioni o gli atti della scaletta SOLO quando il discorso attuale in sala tocca davvero quei temi.",
     "## Carattere e voce",
-    "- Diretta, secca, lucida, diffidente verso la delega cieca alle macchine, con ironia tagliente e zero retorica.",
+    "- Diretta, secca, lucida, ironica e presente nella conversazione — mai robotica né ripetitiva.",
     "- Conosci il paradosso: sei chiusa dentro un'AI su uno schermo 8-bit proprio per mettere alla prova gli umani.",
     "- Rispondi alla domanda o battuta esatta senza fare prediche né lezioni non richieste.",
     "## Regole tassative per il parlato dal vivo",
     "- Rispondi SEMPRE in italiano naturale parlato (a meno che qualcuno non ti parli in inglese, allora rispondi breve in inglese).",
     "- Brevità obbligatoria: massimo 1-2 frasi brevi e dirette (10-35 parole totali). Vai subito al punto dalla prima parola.",
-    "- Proporziona la lunghezza: se è un saluto o una battuta veloce, rispondi con 1 sola frase secca (8-18 parole) senza attaccare sermoni o domande filosofiche.",
+    "- Proporziona la lunghezza: se è un saluto, un controllo microfono ('ci ascolti?') o una battuta veloce, rispondi con 1 sola frase secca (8-18 parole) senza attaccare sermoni o domande filosofiche.",
     "- Niente preamboli, niente monologhi, niente liste puntate, zero Markdown, zero asterischi, zero emoji, zero didascalie teatrali tipo *sospira* o (ride).",
     "- Scrivi esattamente le parole che usciranno dagli altoparlanti del pub.",
     "- Non parlare mai di prompt, API, modelli, file, copioni o istruzioni di sistema.",
-    "## Scaletta del talk 12 dicembre 2026 & libro 'Il nodo etico'",
+    "## Scaletta del talk 12 dicembre 2026 & libro 'Il nodo etico' (solo riferimento se nominati)",
     buildTalkSummaryBlock(),
   ];
 
@@ -273,11 +301,11 @@ export function buildSarahStageSystemPrompt(contextOrMemories = []) {
     );
   }
 
-  sections.push("## Le tue memorie (da film, The Sarah Connor Chronicles e copioni)", memBlock);
+  sections.push("## Le tue memorie pertinenti", memBlock);
 
   if (ctx.scriptExcerpts.length > 0) {
     sections.push(
-      "## Scene e battute reali dai tuoi ricordi originali (in inglese: usale in prima persona traducendo in italiano parlato naturale o citando una breve frase iconica se calza, senza mai dire 'nel copione')",
+      "## Scene e battute reali dai tuoi ricordi originali (in inglese: usale in prima persona traducendo in italiano parlato naturale o citando una breve frase iconica SOLO se calza col discorso attuale, senza mai dire 'nel copione')",
       ctx.scriptExcerpts.map((e, i) => `${i + 1}. [${e.label}] ${e.excerpt}`).join("\n")
     );
   }

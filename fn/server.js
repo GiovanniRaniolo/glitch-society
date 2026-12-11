@@ -4,7 +4,14 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createAuth } from "./auth.js";
-import { SarahBrain, BrainError } from "./brain.js";
+import { SarahBrain, BrainError, isDirectCallToSarah } from "./brain.js";
+import {
+  BROCHURE_HTML_CSP,
+  BrochureError,
+  BrochureGenerator,
+  buildShowcaseIndexHtml,
+  parsePhotoDataUrl,
+} from "./brochure.js";
 import { EmbedBridge } from "./embed-bridge.js";
 import { SarahMemoryBank } from "./sarah-memories.js";
 import { IL_NODO_ETICO, TALK_ACTS, TALK_OVERVIEW } from "./talk-context.js";
@@ -28,8 +35,9 @@ const MIME = {
 };
 
 const MAX_JSON_BYTES = 256 * 1024;
+const MAX_PHOTO_JSON_BYTES = 6 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 9 * 1024 * 1024;
-const PUBLIC_QUESTION_MAX_CHARS = 400;
+const PUBLIC_QUESTION_MAX_CHARS = 800;
 const PUBLIC_NAME_MAX_CHARS = 40;
 const PUBLIC_RATE_WINDOW_MS = 60_000;
 const PUBLIC_SARAH_ORIGINS = new Set([
@@ -273,6 +281,92 @@ export function createSarahLiveApp(options = {}) {
     fetchImpl,
   });
 
+  const brochureApiKey =
+    options.brochureApiKey ??
+    env.OPENROUTER_CORA_KEY ??
+    env.GLITCH_OPENROUTER_API_KEY ??
+    env.BROCHURE_LLM_API_KEY ??
+    "";
+  const brochureGenerator = new BrochureGenerator({
+    apiKey: brochureApiKey,
+    baseUrl: options.brochureBaseUrl ?? env.SARAH_BROCHURE_BASE_URL ?? undefined,
+    models: options.brochureModels ?? env.SARAH_BROCHURE_MODELS ?? undefined,
+    fetchImpl,
+  });
+  let brochureJobPromise = null;
+
+  async function runBrochureGenerationJob({ runId, targetSlots = null }) {
+    const photoData = storage.readBrochurePhoto();
+    if (!photoData) {
+      throw new BrochureError("Carica prima la foto del foglio di carta.", 400);
+    }
+
+    let analysis = storage.state.brochure?.photoAnalysis || null;
+    if (!analysis) {
+      try {
+        analysis = await brochureGenerator.analyzePhoto({ dataUrl: photoData.dataUrl });
+        storage.setBrochurePhotoAnalysis(analysis);
+      } catch {
+        analysis = null;
+      }
+    }
+
+    const allSelected = storage.state.brochure?.selectedPrompts || [];
+    const itemsToBuild = Array.isArray(targetSlots) && targetSlots.length > 0
+      ? allSelected.filter((p) => targetSlots.includes(p.slot))
+      : allSelected;
+
+    await Promise.allSettled(
+      itemsToBuild.map(async (item) => {
+        const others = allSelected.filter((o) => o.slot !== item.slot).map((o) => o.prompt);
+        try {
+          const generated = await brochureGenerator.generateBrochureArtifact({
+            dataUrl: photoData.dataUrl,
+            photoAnalysis: analysis,
+            author: item.name,
+            prompt: item.prompt,
+            slot: item.slot,
+            otherPrompts: others,
+          });
+          const coraRel = `demo-brochure/${runId}/brochure-${item.slot}.html`;
+          storage.completeBrochureArtifact({
+            runId,
+            slot: item.slot,
+            html: generated.html,
+            title: generated.title,
+            summary: generated.summary,
+            model: generated.model,
+            durationMs: generated.durationMs,
+            coraPath: coraApi ? coraRel : "",
+          });
+          if (coraApi) {
+            storage.saveBrochureFileToCora(coraRel, generated.html, "text/html; charset=utf-8").catch(() => {});
+          }
+        } catch (err) {
+          storage.failBrochureArtifact({
+            slot: item.slot,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      })
+    );
+
+    const brochure = storage.ensureBrochureState();
+    const indexHtml = buildShowcaseIndexHtml({
+      runId,
+      photoUrl: brochure.photo?.publicUrl || "/api/sarah-live/public/brochure/photo",
+      photoAnalysis: brochure.photoAnalysis,
+      artifacts: brochure.artifacts,
+    });
+    storage.saveBrochureIndex({ runId, html: indexHtml });
+    if (coraApi) {
+      storage
+        .saveBrochureFileToCora(`demo-brochure/${runId}/index.html`, indexHtml, "text/html; charset=utf-8")
+        .catch(() => {});
+    }
+    return storage.state.brochure;
+  }
+
   const embedBridge = new EmbedBridge({
     feedUrl: options.embedFeedUrl ?? env.CORA_EMBED_FEED_URL ?? "",
     feedToken: options.embedFeedToken ?? env.CORA_EMBED_FEED_TOKEN ?? "",
@@ -302,6 +396,8 @@ export function createSarahLiveApp(options = {}) {
       soniox: soniox.enabled,
       llm: brain.enabled,
       llmProvider: resolvedLlm.provider,
+      brochureVision: brochureGenerator.enabled,
+      brochureModel: brochureGenerator.primaryModel,
       coraApi: Boolean(coraApi),
       passwordProtected: auth.isProtected(),
       passwordConfigured: auth.isConfigured(),
@@ -363,14 +459,61 @@ export function createSarahLiveApp(options = {}) {
       const liveStageOnly = Boolean(storage.state.settings.embedAutoSync);
       const visitorId = normalizeVisitorId(url.searchParams.get("visitorId") || "");
       const ban = visitorId ? storage.findBan({ visitorId }) : null;
+      const b = storage.ensureBrochureState();
+      const readyArtifacts = (b.publicShareReady ? b.artifacts : [])
+        .filter((a) => a.status === "ready" && a.publicUrl)
+        .map((a) => ({
+          slot: a.slot,
+          author: a.author,
+          title: a.title || `Brochure #${a.slot}`,
+          prompt: a.prompt,
+          url: a.publicUrl,
+        }));
       return sendJson(res, 200, {
         liveStageOnly,
         mode: liveStageOnly ? "stage-only" : "embed",
         chatEpoch: Number(storage.state.publicChatEpoch) || 1,
         banned: Boolean(ban),
         ...(ban ? { bannedAt: ban.bannedAt } : {}),
+        brochure: {
+          active: Boolean(b.active),
+          hasPhoto: Boolean(b.photo),
+          status: b.status || "idle",
+          runId: b.runId || "",
+          selectedCount: Array.isArray(b.selectedPrompts) ? b.selectedPrompts.length : 0,
+          indexUrl: b.runId && readyArtifacts.length > 0 ? `/api/sarah-live/public/brochures/${b.runId}/index` : "",
+          readyArtifacts,
+        },
         updatedAt: storage.state.updatedAt,
       });
+    }
+
+    if (path === "/api/sarah-live/public/brochure/photo" && (method === "GET" || method === "HEAD")) {
+      const photoData = storage.readBrochurePhoto();
+      if (!photoData) return sendJson(res, 404, { error: "Nessuna foto caricata." });
+      res.writeHead(200, {
+        "Content-Type": photoData.mimeType,
+        "Cache-Control": "no-cache",
+        "Cross-Origin-Resource-Policy": "cross-origin",
+        "X-Robots-Tag": "noindex",
+      });
+      return res.end(method === "HEAD" ? undefined : photoData.buffer);
+    }
+
+    const pubBrochureMatch = /^\/api\/sarah-live\/public\/brochures\/([a-zA-Z0-9_-]+)\/([a-zA-Z0-9._-]+)$/.exec(path);
+    if (pubBrochureMatch && (method === "GET" || method === "HEAD")) {
+      const runId = pubBrochureMatch[1];
+      const slotKey = pubBrochureMatch[2];
+      const html = storage.readBrochureHtml(runId, slotKey);
+      if (!html) return sendJson(res, 404, { error: "Brochure non trovata." });
+      res.writeHead(200, {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "public, max-age=120",
+        "Content-Security-Policy": BROCHURE_HTML_CSP,
+        "Cross-Origin-Resource-Policy": "cross-origin",
+        "X-Robots-Tag": "noindex",
+      });
+      return res.end(method === "HEAD" ? undefined : html);
     }
 
     if (path === "/api/sarah-live/public/question" && method === "POST") {
@@ -576,7 +719,10 @@ export function createSarahLiveApp(options = {}) {
     if (path === "/api/sarah-live/debate/evaluate" && method === "POST") {
       const body = await readJson(req, 16384);
       const force = Boolean(body.force);
-      if (!force && (evaluateInFlight || Date.now() - lastAutoEvaluateAt < 12000)) {
+      const lastRoom = [...storage.state.transcript].reverse().find((t) => t.role !== "sarah");
+      const directCall = Boolean(lastRoom && isDirectCallToSarah(lastRoom.text) && Date.now() - (lastRoom.ts || 0) < 25_000);
+      const cooldownMs = directCall ? 4000 : 12000;
+      if (!force && (evaluateInFlight || Date.now() - lastAutoEvaluateAt < cooldownMs)) {
         return sendJson(res, 200, {
           wantsToSpeak: false,
           skipped: true,
@@ -594,6 +740,7 @@ export function createSarahLiveApp(options = {}) {
           audienceQueue: storage.state.audience,
           sensitivity: body.sensitivity || storage.state.settings.sensitivity,
           force: Boolean(body.force),
+          sessionStartedAt: storage.state.startedAt,
         });
         if (decision.wantsToSpeak) {
           const pendingRequest = storage.setPendingRequest(decision);
@@ -900,6 +1047,208 @@ export function createSarahLiveApp(options = {}) {
       }
     }
 
+    // === DEMO BROCHURE PHASE ===
+    if (path === "/api/sarah-live/brochure/phase" && method === "PATCH") {
+      const body = await readJson(req, 8192);
+      if (body.active === true && body.autoEnableLive !== false && !storage.state.settings.embedAutoSync) {
+        storage.updateSettings({ embedAutoSync: true });
+      }
+      const brochure = storage.updateBrochurePhase({
+        active: typeof body.active === "boolean" ? body.active : undefined,
+        publicShareReady: typeof body.publicShareReady === "boolean" ? body.publicShareReady : undefined,
+        reset: Boolean(body.reset),
+        clearPhoto: Boolean(body.clearPhoto),
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        brochure,
+        settings: storage.state.settings,
+        revision: storage.state.revision,
+      });
+    }
+
+    if (path === "/api/sarah-live/brochure/photo" && method === "POST") {
+      const body = await readJson(req, MAX_PHOTO_JSON_BYTES);
+      const parsed = parsePhotoDataUrl(body.dataUrl || "");
+      const photo = storage.setBrochurePhoto({
+        buffer: parsed.buffer,
+        mimeType: parsed.mimeType,
+        ext: parsed.ext,
+        filename: body.filename || `foglio.${parsed.ext}`,
+        sizeBytes: parsed.sizeBytes,
+        width: body.width || 0,
+        height: body.height || 0,
+      });
+      if (coraApi) {
+        const coraRel = `demo-brochure/source-photo.${parsed.ext}`;
+        storage.saveBrochureFileToCora(coraRel, parsed.buffer, parsed.mimeType).then((r) => {
+          if (r.ok && storage.state.brochure?.photo) {
+            storage.state.brochure.photo.coraPath = coraRel;
+            storage.persist();
+          }
+        }).catch(() => {});
+      }
+      let photoAnalysis = null;
+      if (body.analyze === true && brochureGenerator.enabled) {
+        try {
+          photoAnalysis = await brochureGenerator.analyzePhoto({ dataUrl: parsed.dataUrl });
+          storage.setBrochurePhotoAnalysis(photoAnalysis);
+        } catch {
+          photoAnalysis = null;
+        }
+      }
+      return sendJson(res, 201, {
+        ok: true,
+        photo,
+        photoAnalysis,
+        brochure: storage.state.brochure,
+        revision: storage.state.revision,
+      });
+    }
+
+    if (path === "/api/sarah-live/brochure/analyze" && method === "POST") {
+      const photoData = storage.readBrochurePhoto();
+      if (!photoData) return sendJson(res, 400, { error: "Carica prima una foto del foglio di carta." });
+      const analysis = await brochureGenerator.analyzePhoto({ dataUrl: photoData.dataUrl });
+      storage.setBrochurePhotoAnalysis(analysis);
+      return sendJson(res, 200, {
+        ok: true,
+        photoAnalysis: analysis,
+        brochure: storage.state.brochure,
+        revision: storage.state.revision,
+      });
+    }
+
+    if (path === "/api/sarah-live/brochure/select" && method === "POST") {
+      const body = await readJson(req, 8192);
+      const scope = body.scope === "all" ? "all" : "phase";
+      const brochure = storage.ensureBrochureState();
+      const nonDismissed = storage.state.audience.filter((q) => q.status !== "dismissed");
+      let candidates;
+      if (scope === "phase") {
+        const phaseOnly = nonDismissed.filter(
+          (q) => q.kind === "brochure-prompt" || (brochure.openedAt > 0 && (Number(q.createdAt) || 0) >= brochure.openedAt && q.source !== "cora-embed")
+        );
+        candidates = phaseOnly.length > 0 ? phaseOnly : nonDismissed.filter((q) => q.source !== "cora-embed");
+        if (candidates.length === 0) candidates = nonDismissed;
+      } else {
+        candidates = nonDismissed;
+      }
+      if (candidates.length === 0) {
+        return sendJson(res, 400, { error: "Nessun prompt del pubblico in coda da far scegliere a Sarah." });
+      }
+      const prevBrochureStatus = brochure.status;
+      brochure.status = "selecting";
+      storage.touch();
+      try {
+        const picked = await brain.selectBrochurePrompts({
+          candidates,
+          photoAnalysis: brochure.photoAnalysis,
+          count: Math.min(3, Math.max(1, Number(body.count) || 3)),
+        });
+        const updated = storage.setBrochureSelection({
+          selectedPrompts: picked.selectedPrompts,
+          announcement: picked.announcement,
+        });
+        let activeSpeech = null;
+        if (body.announce === true && picked.announcement) {
+          activeSpeech = storage.emitSpeech({
+            text: picked.announcement,
+            mode: "brochure-selection",
+          });
+        }
+        return sendJson(res, 200, {
+          ok: true,
+          brochure: updated,
+          announcement: picked.announcement,
+          ...(activeSpeech ? { activeSpeech } : {}),
+          revision: storage.state.revision,
+        });
+      } catch (err) {
+        brochure.status = prevBrochureStatus === "selecting" ? "idle" : prevBrochureStatus;
+        brochure.lastError = err instanceof Error ? err.message : String(err);
+        storage.touch();
+        throw err;
+      }
+    }
+
+    if (path === "/api/sarah-live/brochure/selection" && method === "PATCH") {
+      const body = await readJson(req, 8192);
+      const updated = storage.updateBrochureManualSelection({
+        audienceIds: body.audienceIds || [],
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        brochure: updated,
+        revision: storage.state.revision,
+      });
+    }
+
+    if (path === "/api/sarah-live/brochure/generate" && method === "POST") {
+      const body = await readJson(req, 8192);
+      const brochure = storage.ensureBrochureState();
+      if (!storage.readBrochurePhoto()) {
+        return sendJson(res, 400, { error: "Carica prima la foto del foglio di carta." });
+      }
+      if (!Array.isArray(brochure.selectedPrompts) || brochure.selectedPrompts.length === 0) {
+        return sendJson(res, 400, { error: "Fai prima scegliere i 3 prompt a Sarah (o selezionali dalla coda)." });
+      }
+      if (!brochureGenerator.enabled) {
+        return sendJson(res, 503, { error: "Chiave Vision/Coding (OPENROUTER_CORA_KEY) non configurata." });
+      }
+      if (brochureJobPromise) {
+        return sendJson(res, 409, { error: "Generazione brochure già in corso.", brochure });
+      }
+      const singleSlot = body.slot !== undefined ? Number(body.slot) : null;
+      const targetSlots = singleSlot && singleSlot >= 1 && singleSlot <= 3 ? [singleSlot] : null;
+      const { runId, brochure: started } = storage.startBrochureGenerationRun({ slots: targetSlots });
+
+      const job = runBrochureGenerationJob({ runId, targetSlots })
+        .catch((err) => {
+          const b = storage.ensureBrochureState();
+          b.status = "error";
+          b.lastError = err instanceof Error ? err.message : String(err);
+          storage.touch();
+        })
+        .finally(() => {
+          if (brochureJobPromise === job) brochureJobPromise = null;
+        });
+      brochureJobPromise = job;
+
+      if (body.wait === true) {
+        await job;
+        return sendJson(res, 200, {
+          ok: true,
+          runId,
+          brochure: storage.state.brochure,
+          revision: storage.state.revision,
+        });
+      }
+
+      return sendJson(res, 202, {
+        ok: true,
+        accepted: true,
+        runId,
+        brochure: started,
+        revision: storage.state.revision,
+      });
+    }
+
+    if (path === "/api/sarah-live/brochure/showcase" && method === "PATCH") {
+      const body = await readJson(req, 4096);
+      const showcase = storage.updateBrochureShowcase({
+        mode: body.mode,
+        activeSlot: body.activeSlot,
+        viewport: body.viewport,
+      });
+      return sendJson(res, 200, {
+        ok: true,
+        showcase,
+        brochure: storage.state.brochure,
+        revision: storage.state.revision,
+      });
+    }
+
     return sendJson(res, 404, { error: "Endpoint non trovato." });
   }
 
@@ -908,7 +1257,7 @@ export function createSarahLiveApp(options = {}) {
     if (url.pathname.startsWith("/api/")) {
       handleApi(req, res, url).catch((error) => {
         if (res.headersSent) return res.destroy();
-        const status = error instanceof SonioxError || error instanceof BrainError ? error.status : (error.status || 500);
+        const status = error instanceof SonioxError || error instanceof BrainError || error instanceof BrochureError ? error.status : (error.status || 500);
         sendJson(res, status, { error: String(error.message || "Errore interno").slice(0, 300) });
       });
       return;
@@ -922,7 +1271,7 @@ export function createSarahLiveApp(options = {}) {
     return new Promise((resolve) => server.close(() => resolve()));
   }
 
-  return { server, storage, memoryBank, soniox, brain, embedBridge, ready, close };
+  return { server, storage, memoryBank, soniox, brain, brochureGenerator, embedBridge, ready, close };
 }
 
 const isEntry = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];

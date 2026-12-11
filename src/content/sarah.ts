@@ -37,6 +37,7 @@ export const sarahContent = {
   mobileChat: {
     openLabel: 'Parla con Sarah',
     liveOpenLabel: 'Invia una domanda al palco',
+    brochureOpenLabel: 'Invia il tuo prompt brochure',
     closeLabel: 'Chiudi la chat con Sarah',
   },
 
@@ -61,7 +62,15 @@ export const sarahContent = {
     deliveredLabel: 'Consegnato in regia',
     sendingStatusLabel: 'Invio in corso',
     usePromptLabel: 'Usa',
-    maxChars: 400,
+    brochureBadge: '[ DEMO BROCHURE ]',
+    brochureBanner:
+      'Fase Demo Brochure attiva: scrivi il tuo prompt per trasformare il foglio di carta in una brochure navigabile. Sarah ne sceglierà 3 dal vivo!',
+    brochureEmptyLead: 'Scrivi il tuo nome e il prompt per la brochure (stile, colori, sezioni, CTA).',
+    brochurePlaceholder:
+      'Scrivi il tuo prompt per la brochure (stile, colori, sezioni, CTA)…',
+    readyBrochuresLabel: 'Brochure generate live:',
+    openAllBrochuresLabel: 'Vedi tutte',
+    maxChars: 800,
   },
 
   embedUrl: 'https://notseb.usecora.space/embed/e2jyuVd9GHKM4fxwi6fBXQ5F',
@@ -84,6 +93,12 @@ export const sarahContent = {
       "Cosa provi a essere finita proprio dentro un'AI?",
       'Di Cameron e John Henry ti sei mai fidata davvero?',
       'Perché dici che oggi Terminator è noioso?',
+    ],
+    brochureHeading: 'Idee di prompt per la brochure',
+    brochureItems: [
+      'Stile elegante editoriale mobile-first con schede cliccabili per prezzi, orari e prenotazione rapida.',
+      'Look pop/fanzine ad alto contrasto con filtri veloci, badge in evidenza e pulsante condividi.',
+      'Mini-sito minimal pulito per smartphone con menu navigabile, mappa testuale e riepilogo ordine live.',
     ],
   },
 }

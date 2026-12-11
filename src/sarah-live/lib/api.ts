@@ -3,6 +3,11 @@ import type {
   ArchivedTranscript,
   AudienceQuestion,
   BannedAudienceUser,
+  BrochurePhotoAnalysis,
+  BrochurePhotoInfo,
+  BrochureShowcaseMode,
+  BrochureShowcaseState,
+  BrochureState,
   Capabilities,
   CueItem,
   LiveSessionState,
@@ -25,6 +30,13 @@ export function resolveApiOrigin(): string {
 }
 
 const API_ORIGIN = resolveApiOrigin()
+
+export function resolvePublicApiUrl(relPath: string): string {
+  if (!relPath) return ""
+  if (/^https?:\/\//i.test(relPath)) return relPath
+  const normalized = relPath.startsWith("/") ? relPath : `/${relPath}`
+  return `${API_ORIGIN}${normalized}`
+}
 const BASE = `${API_ORIGIN}/api/sarah-live`
 const CREDENTIALS: RequestCredentials = API_ORIGIN ? 'include' : 'same-origin'
 const SESSION_TOKEN_KEY = 'sarah_live_session_token_v1'
@@ -284,6 +296,76 @@ export const api = {
     reqJson<{ ok: boolean; audience: AudienceQuestion[]; publicChatEpoch: number; revision: number }>('/audience/clear', {
       method: 'POST',
     }),
+  updateBrochurePhase: (payload: {
+    active?: boolean
+    publicShareReady?: boolean
+    reset?: boolean
+    clearPhoto?: boolean
+    autoEnableLive?: boolean
+  }) =>
+    reqJson<{ ok: boolean; brochure: BrochureState; settings: LiveSettings; revision: number }>("/brochure/phase", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  uploadBrochurePhoto: (payload: {
+    dataUrl: string
+    filename?: string
+    width?: number
+    height?: number
+    analyze?: boolean
+  }) =>
+    reqJson<{
+      ok: boolean
+      photo: BrochurePhotoInfo
+      photoAnalysis: BrochurePhotoAnalysis | null
+      brochure: BrochureState
+      revision: number
+    }>("/brochure/photo", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  analyzeBrochurePhoto: () =>
+    reqJson<{ ok: boolean; photoAnalysis: BrochurePhotoAnalysis; brochure: BrochureState; revision: number }>(
+      "/brochure/analyze",
+      { method: "POST" }
+    ),
+  selectBrochurePrompts: (payload: { scope?: "phase" | "all"; count?: number; announce?: boolean } = {}) =>
+    reqJson<{
+      ok: boolean
+      brochure: BrochureState
+      announcement: string
+      activeSpeech?: ActiveSpeech
+      revision: number
+    }>("/brochure/select", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateBrochureSelection: (audienceIds: string[]) =>
+    reqJson<{ ok: boolean; brochure: BrochureState; revision: number }>("/brochure/selection", {
+      method: "PATCH",
+      body: JSON.stringify({ audienceIds }),
+    }),
+  generateBrochures: (payload: { slot?: number; wait?: boolean } = {}) =>
+    reqJson<{ ok: boolean; accepted?: boolean; runId: string; brochure: BrochureState; revision: number }>(
+      "/brochure/generate",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }
+    ),
+  updateBrochureShowcase: (payload: {
+    mode?: BrochureShowcaseMode
+    activeSlot?: number
+    viewport?: "desktop" | "mobile"
+  }) =>
+    reqJson<{ ok: boolean; showcase: BrochureShowcaseState; brochure: BrochureState; revision: number }>(
+      "/brochure/showcase",
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
   banAudienceUser: (id: string) =>
     reqJson<{
       ok: boolean
