@@ -8,6 +8,38 @@ const STT_RT_MODEL = "stt-rt-v6";
 const TTS_MODEL = "tts-rt-v2";
 const CACHE_TTL_MS = 60 * 60 * 1000;
 
+export const STT_CONTEXT = {
+  general: [
+    { key: "event", value: "GL!TCH Society Ragusa Prima Classe" },
+    { key: "topic", value: "Intelligenza Artificiale, Terminator, Sarah Connor, etica, delega, privacy, Demo Brochure, regia palco" },
+  ],
+  terms: [
+    "Sarah Connor",
+    "Skynet",
+    "Terminator",
+    "Cyberdyne",
+    "GL!TCH Society",
+    "Prima Classe",
+    "Ragusa",
+    "Cora",
+    "Radix",
+    "Soniox",
+    "Demo Brochure",
+    "brochure",
+    "prompt",
+    "Claude",
+    "live",
+    "regia",
+    "palco",
+    "mini-jack",
+    "John Connor",
+    "Kyle Reese",
+    "Cameron",
+    "John Henry",
+    "Miles Dyson",
+  ],
+};
+
 export const FALLBACK_VOICES = [
   { id: "Giulia", name: "Giulia", gender: "female", language: "it", description: "Italian female voice — clear and measured" },
   { id: "Valeria", name: "Valeria", gender: "female", language: "it", description: "Italian female voice — expressive and firm" },
@@ -141,9 +173,14 @@ export class SonioxClient {
     };
   }
 
-  async transcribeChunk(bytes, { filename = "chunk.webm", languages = ["it", "en"] } = {}) {
+  async transcribeChunk(bytes, { filename = "chunk.webm", language = "it", languages } = {}) {
     if (!bytes?.length) throw new SonioxError("Audio vuoto.", 400);
     if (bytes.length > 9 * 1024 * 1024) throw new SonioxError("Chunk audio troppo grande.", 413);
+    const primaryLang =
+      String(language || (Array.isArray(languages) && languages[0]) || "it")
+        .trim()
+        .toLowerCase()
+        .slice(0, 5) || "it";
     const form = new FormData();
     form.append("file", new Blob([bytes]), filename.replace(/[^\w.-]/g, "_").slice(-60) || "chunk.webm");
     const fileRes = await this.request(`${this.apiBase}/v1/files`, { method: "POST", body: form, timeoutMs: 30000 });
@@ -156,9 +193,11 @@ export class SonioxClient {
         body: JSON.stringify({
           model: STT_ASYNC_MODEL,
           file_id: file.id,
-          language_hints: languages,
-          enable_language_identification: true,
+          language_hints: [primaryLang],
+          language_hints_strict: true,
+          enable_language_identification: false,
           enable_speaker_diarization: true,
+          context: STT_CONTEXT,
           client_reference_id: "glitch-sarah-live",
         }),
         timeoutMs: 30000,
@@ -179,8 +218,12 @@ export class SonioxClient {
       const transcript = await outRes.json();
       const tokens = Array.isArray(transcript.tokens) ? transcript.tokens : [];
       const speakers = [...new Set(tokens.map((t) => t.speaker).filter(Boolean))];
+      const cleanText = String(transcript.text || "")
+        .replace(/<(?:end|fin)>/gi, " ")
+        .replace(/\s+/g, " ")
+        .trim();
       return {
-        text: String(transcript.text || "").trim(),
+        text: cleanText,
         speaker: speakers[0] ? `Speaker ${speakers[0]}` : "Palco",
         tokensCount: tokens.length,
       };

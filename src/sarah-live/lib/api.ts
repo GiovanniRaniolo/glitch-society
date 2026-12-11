@@ -136,12 +136,19 @@ export const api = {
     const res = await fetch(`${BASE}/stt/transcribe?filename=${encodeURIComponent(filename)}`, {
       method: 'POST',
       credentials: CREDENTIALS,
-      headers: { 'Content-Type': blob.type || 'audio/webm' },
+      headers: { ...authHeaders(), 'Content-Type': blob.type || 'audio/webm' },
       body: blob,
     })
     const data = await res.json().catch(() => ({}))
     if (!res.ok) throw new ApiError(String(data.error || `HTTP ${res.status}`), res.status)
-    return data as { text: string; speaker: string; revision: number }
+    return data as {
+      text: string
+      speaker: string
+      entry?: { id: string } | null
+      appended?: boolean
+      deduplicated?: boolean
+      revision: number
+    }
   },
   appendTranscript: (payload: { speaker?: string; role?: 'room' | 'host' | 'sarah' | 'audience'; text: string; source?: string }) =>
     reqJson<{ entry: { id: string }; revision: number }>('/transcript', {

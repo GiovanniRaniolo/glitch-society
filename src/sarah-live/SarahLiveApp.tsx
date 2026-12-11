@@ -338,7 +338,35 @@ export default function App() {
     scheduleCaptionHide,
   ])
 
-  // Auto-evaluate debate on meaningful stage utterances (ignores 1-word fillers, reacts fast when called "Sarah")
+  // Keep mic echo-gate aligned even in Regia-standalone tabs when Stage is speaking
+  useEffect(() => {
+    if (micMode === 'off' || !micRef.current) return
+    const activeSpeech = state?.stage.activeSpeech
+    const maxEstMs = activeSpeech
+      ? Math.min(90_000, Math.max(15_000, (activeSpeech.text?.length || 120) * 140 + 8000))
+      : 0
+    const remoteSpeaking =
+      state?.stage.status === 'speaking' &&
+      Boolean(activeSpeech) &&
+      Date.now() - Number(activeSpeech?.createdAt || 0) < maxEstMs
+
+    if (telemetry.speaking || remoteSpeaking) {
+      micRef.current.setEchoGate(true)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      micRef.current?.setEchoGate(false)
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [micMode, telemetry.speaking, state?.stage.status, state?.stage.activeSpeech])
+
+  useEffect(() => {
+    if (state?.settings.language) {
+      micRef.current?.setLanguage(state.settings.language)
+    }
+  }, [state?.settings.language])
+
+    // Auto-evaluate debate on meaningful stage utterances (ignores 1-word fillers, reacts fast when called "Sarah")
   useEffect(() => {
     if (!state || !capabilities?.llm) return
     if (!state.settings.autoEvaluate) return
@@ -460,7 +488,7 @@ export default function App() {
           scheduleCaptionHide(2800, true)
         }
       },
-      onFinalUtterance: (speaker, text, source) => {
+      onFinalUtterance: (speaker, text, source, alreadyPersisted) => {
         if (stateRef.current?.stage.status !== 'speaking' && stateRef.current?.stage.status !== 'muted') {
           const windowText = captionWindowForLiveRoom(text, 46)
           if (windowText) {
@@ -475,6 +503,11 @@ export default function App() {
             scheduleCaptionHide(2800, true)
           }
         }
+        if (alreadyPersisted) {
+          fetchState()
+          notifyPeers()
+          return
+        }
         api
           .appendTranscript({ speaker, role: 'room', text, source })
           .then(() => {
@@ -484,7 +517,7 @@ export default function App() {
           .catch(() => {})
       },
       onError: (msg) => setNotice(msg),
-    })
+    }, { language: stateRef.current?.settings.language || 'it' })
     micRef.current = controller
     await api.updateStage({ status: 'listening' }).catch(() => {})
     fetchState()

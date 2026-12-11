@@ -250,15 +250,36 @@ export class LiveStorage {
   }
 
   appendTranscript({ speaker = "Palco", role = "room", text = "", source = "manual" }) {
-    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    const clean = String(text || "")
+      .replace(/<(?:end|fin)>/gi, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 2000);
     if (!clean) return null;
+    const normalizedRole = ["room", "host", "sarah", "audience"].includes(role) ? role : "room";
+    const normalizedSource = String(source || "manual").slice(0, 32);
+    const now = Date.now();
+    if (normalizedRole === "room" && normalizedSource !== "manual") {
+      const normalizedKey = clean.toLowerCase();
+      const recent = this.state.transcript.slice(-3);
+      for (let i = recent.length - 1; i >= 0; i -= 1) {
+        const prev = recent[i];
+        if (
+          prev.role === "room" &&
+          now - Number(prev.ts || 0) < 8000 &&
+          String(prev.text || "").replace(/\s+/g, " ").trim().toLowerCase() === normalizedKey
+        ) {
+          return { ...prev, deduplicated: true };
+        }
+      }
+    }
     const entry = {
       id: uid("tr"),
-      ts: Date.now(),
+      ts: now,
       speaker: String(speaker || "Palco").trim().slice(0, 60),
-      role: ["room", "host", "sarah", "audience"].includes(role) ? role : "room",
-      text: clean.slice(0, 2000),
-      source: String(source || "manual").slice(0, 32),
+      role: normalizedRole,
+      text: clean,
+      source: normalizedSource,
     };
     this.state.transcript.push(entry);
     if (this.state.transcript.length > 1200) {

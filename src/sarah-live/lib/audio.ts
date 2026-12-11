@@ -888,33 +888,106 @@ export interface MicCallbacks {
   onModeChange: (mode: MicMode, note?: string) => void
   onLevel: (level: number) => void
   onInterim: (text: string, speaker: string) => void
-  onFinalUtterance: (speaker: string, text: string, source: 'soniox-rt' | 'soniox-async') => void
+  onFinalUtterance: (
+    speaker: string,
+    text: string,
+    source: 'soniox-rt' | 'soniox-async',
+    alreadyPersisted?: boolean
+  ) => void
   onError: (message: string) => void
+}
+
+interface CachedSttToken {
+  apiKey: string
+  wsUrl: string
+  model: string
+  expiresAtMs: number
+}
+
+const SONIOX_STT_CONTEXT = {
+  general: [
+    { key: 'event', value: 'GL!TCH Society Ragusa Prima Classe' },
+    { key: 'topic', value: 'Intelligenza Artificiale, Terminator, Sarah Connor, etica, delega, privacy, Demo Brochure, regia palco' },
+  ],
+  terms: [
+    'Sarah Connor',
+    'Skynet',
+    'Terminator',
+    'Cyberdyne',
+    'GL!TCH Society',
+    'Prima Classe',
+    'Ragusa',
+    'Cora',
+    'Radix',
+    'Soniox',
+    'Demo Brochure',
+    'brochure',
+    'prompt',
+    'Claude',
+    'live',
+    'regia',
+    'palco',
+    'mini-jack',
+    'John Connor',
+    'Kyle Reese',
+    'Cameron',
+    'John Henry',
+    'Miles Dyson',
+  ],
 }
 
 export class SonioxMicController {
   private stream: MediaStream | null = null
   private ctx: AudioContext | null = null
+  private sourceNode: MediaStreamAudioSourceNode | null = null
   private processor: ScriptProcessorNode | null = null
   private silentSink: GainNode | null = null
   private ws: WebSocket | null = null
+  private wsReady = false
+  private wsGeneration = 0
+  private mode: MicMode = 'off'
   private recorder: MediaRecorder | null = null
   private chunkTimer = 0
   private flushTimer = 0
+  private pingTimer = 0
+  private reconnectTimer = 0
+  private rtRetryTimer = 0
+  private pingSeq = 0
+  private pendingPingAt = 0
+  private rtReconnectAttempts = 0
+  private cachedSttToken: CachedSttToken | null = null
   private echoGated = false
   private running = false
+  private audioPipelineActive = false
+  private sliceMaxLevel = 0
+  private chunkUploadChain: Promise<void> = Promise.resolve()
   private finalBuffer = ''
   private currentSpeaker = 'Palco'
+  private language: string
   private callbacks: MicCallbacks
 
-  constructor(callbacks: MicCallbacks) {
+  constructor(callbacks: MicCallbacks, options: { language?: string } = {}) {
     this.callbacks = callbacks
+    this.language = String(options.language || 'it').trim().toLowerCase().slice(0, 5) || 'it'
+  }
+
+  setLanguage(language: string) {
+    const clean = String(language || 'it').trim().toLowerCase().slice(0, 5)
+    if (clean) this.language = clean
   }
 
   setEchoGate(gated: boolean) {
+    if (this.echoGated === gated) return
     this.echoGated = gated
     if (gated) {
       this.callbacks.onLevel(0)
+      if (this.ws && this.ws.readyState === WebSocket.OPEN && this.wsReady) {
+        try {
+          this.ws.send(JSON.stringify({ type: 'finalize' }))
+        } catch {
+          // ignore
+        }
+      }
       this.callbacks.onInterim('', this.currentSpeaker)
     }
   }
@@ -922,6 +995,9 @@ export class SonioxMicController {
   async start() {
     this.stop()
     this.running = true
+    this.rtReconnectAttempts = 0
+    this.chunkUploadChain = Promise.resolve()
+
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -935,90 +1011,41 @@ export class SonioxMicController {
       this.running = false
       const msg = error instanceof Error ? error.message : 'Permesso microfono negato.'
       this.callbacks.onError(`Microfono non disponibile: ${msg}`)
+      this.mode = 'off'
       this.callbacks.onModeChange('off')
       return
     }
 
-    try {
-      const token = await api.createSttToken()
-      if (!this.running) return
-      await this.startRealtimeWebSocket(token)
-    } catch (error) {
-      if (!this.running) return
-      const msg = error instanceof Error ? error.message : 'Token Soniox RT non disponibile'
-      if (msg.includes('503') || msg.includes('non configurata')) {
-        this.callbacks.onError(msg)
-        this.stop()
-        return
-      }
-      this.callbacks.onModeChange('soniox-chunk', 'Fallback chunk async attivo')
-      this.startChunkFallback()
-    }
+    if (!this.running || !this.stream) return
+    await this.setupAudioPipeline()
+    if (!this.running) return
+    await this.connectRealtimeWebSocket(false)
   }
 
-  private async startRealtimeWebSocket(token: { apiKey: string; wsUrl: string; model: string }) {
-    const ws = new WebSocket(token.wsUrl, ['soniox-api-key', token.apiKey])
-    this.ws = ws
-
-    await new Promise<void>((resolve, reject) => {
-      const timeout = window.setTimeout(() => reject(new Error('Timeout connessione Soniox RT')), 8000)
-      ws.onopen = () => {
-        window.clearTimeout(timeout)
-        ws.send(
-          JSON.stringify({
-            model: token.model || 'stt-rt-v6',
-            audio_format: 'pcm_s16le',
-            sample_rate: 16000,
-            num_channels: 1,
-            language_hints: ['it', 'en'],
-            enable_language_identification: true,
-            enable_speaker_diarization: true,
-            enable_endpoint_detection: true,
-            context: {
-              general: [
-                { key: 'event', value: 'GL!TCH Society Ragusa Prima Classe' },
-                { key: 'topic', value: 'Intelligenza Artificiale, Terminator, Sarah Connor, etica, delega, privacy' },
-              ],
-              terms: [
-                'Sarah Connor',
-                'Skynet',
-                'Terminator',
-                'Cyberdyne',
-                'GL!TCH Society',
-                'Prima Classe',
-                'Ragusa',
-                'Cora',
-                'Soniox',
-                'John Connor',
-                'Kyle Reese',
-                'Cameron',
-                'John Henry',
-                'Miles Dyson',
-              ],
-            },
-          })
-        )
-        resolve()
-      }
-      ws.onerror = () => {
-        window.clearTimeout(timeout)
-        reject(new Error('Errore WebSocket Soniox RT'))
-      }
-    })
-
-    if (!this.running || !this.stream) return
-    this.callbacks.onModeChange('soniox-rt', 'Soniox RT streaming attivo')
-
+  private async setupAudioPipeline() {
+    if (!this.stream || this.ctx) return
     const Ctor =
       window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     const ctx = new Ctor()
     this.ctx = ctx
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {})
+    }
+    if (!this.running || !this.stream) return
+
     const source = ctx.createMediaStreamSource(this.stream)
     const processor = ctx.createScriptProcessor(4096, 1, 1)
+    const silentSink = ctx.createGain()
+    silentSink.gain.value = 0
+
+    this.sourceNode = source
     this.processor = processor
+    this.silentSink = silentSink
+    this.audioPipelineActive = false
 
     processor.onaudioprocess = (event) => {
       if (!this.running) return
+      this.audioPipelineActive = true
       const input = event.inputBuffer.getChannelData(0)
       if (this.echoGated) {
         this.callbacks.onLevel(0)
@@ -1027,126 +1054,61 @@ export class SonioxMicController {
       let sum = 0
       for (let i = 0; i < input.length; i += 1) sum += input[i] * input[i]
       const level = Math.min(1, Math.sqrt(sum / input.length) * 4.5)
+      if (level > this.sliceMaxLevel) this.sliceMaxLevel = level
       this.callbacks.onLevel(level)
 
-      if (ws.readyState === WebSocket.OPEN) {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN && this.wsReady) {
         const pcm = downsampleToInt16(input, ctx.sampleRate, 16000)
-        ws.send(pcm.buffer)
+        try {
+          this.ws.send(pcm.buffer)
+        } catch {
+          // handled by onclose / ping watchdog
+        }
       }
     }
 
-    const silentSink = ctx.createGain()
-    silentSink.gain.value = 0
-    this.silentSink = silentSink
     source.connect(processor)
     processor.connect(silentSink)
     silentSink.connect(ctx.destination)
+  }
 
-    ws.onmessage = (event) => {
-      if (!this.running) return
-      try {
-        const payload = JSON.parse(String(event.data || '{}'))
-        if (payload.error_message) {
-          this.callbacks.onError(`Soniox RT: ${payload.error_message}`)
-          return
-        }
-        const tokens = Array.isArray(payload.tokens) ? payload.tokens : []
-        let nonFinal = ''
-        let hitEndpoint = false
-        for (const tok of tokens) {
-          const text = String(tok.text || '')
-          if (text === '<end>') {
-            hitEndpoint = true
-            continue
-          }
-          if (tok.speaker) this.currentSpeaker = `Speaker ${tok.speaker}`
-          if (tok.is_final) {
-            this.finalBuffer += text
-          } else {
-            nonFinal += text
-          }
-        }
-        const preview = `${this.finalBuffer}${nonFinal}`.trim()
-        this.callbacks.onInterim(preview, this.currentSpeaker)
-
-        if (hitEndpoint || this.finalBuffer.trim().length >= 180) {
-          this.flushFinal('soniox-rt')
-        } else if (this.finalBuffer.trim().length > 0) {
-          if (this.flushTimer) window.clearTimeout(this.flushTimer)
-          this.flushTimer = window.setTimeout(() => this.flushFinal('soniox-rt'), 2400)
-        }
-      } catch {
-        // Ignore malformed frame
-      }
+  private async getSttToken(forceRefresh = false): Promise<CachedSttToken> {
+    if (!forceRefresh && this.cachedSttToken && Date.now() < this.cachedSttToken.expiresAtMs - 90_000) {
+      return this.cachedSttToken
     }
+    const raw = await api.createSttToken()
+    const parsedExp = raw.expiresAt ? Date.parse(raw.expiresAt) : Number.NaN
+    const expiresAtMs = Number.isFinite(parsedExp) ? parsedExp : Date.now() + 45 * 60_000
+    const token: CachedSttToken = {
+      apiKey: raw.apiKey,
+      wsUrl: raw.wsUrl,
+      model: raw.model || 'stt-rt-v6',
+      expiresAtMs,
+    }
+    this.cachedSttToken = token
+    return token
+  }
 
-    ws.onclose = () => {
-      if (this.running) {
-        this.flushFinal('soniox-rt')
-        this.callbacks.onModeChange('soniox-chunk', 'WS chiuso — passo a chunk async')
-        this.startChunkFallback()
-      }
+  private clearPingLoop() {
+    if (this.pingTimer) {
+      window.clearInterval(this.pingTimer)
+      this.pingTimer = 0
+    }
+    this.pendingPingAt = 0
+  }
+
+  private clearReconnectTimers() {
+    if (this.reconnectTimer) {
+      window.clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = 0
+    }
+    if (this.rtRetryTimer) {
+      window.clearTimeout(this.rtRetryTimer)
+      this.rtRetryTimer = 0
     }
   }
 
-  private flushFinal(source: 'soniox-rt' | 'soniox-async') {
-    if (this.flushTimer) {
-      window.clearTimeout(this.flushTimer)
-      this.flushTimer = 0
-    }
-    const text = this.finalBuffer.replace(/\s+/g, ' ').trim()
-    this.finalBuffer = ''
-    this.callbacks.onInterim('', this.currentSpeaker)
-    if (text.length >= 2) {
-      this.callbacks.onFinalUtterance(this.currentSpeaker, text, source)
-    }
-  }
-
-  private startChunkFallback() {
-    if (!this.stream || !this.running) return
-    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-      ? 'audio/webm;codecs=opus'
-      : 'audio/webm'
-    const recordSlice = () => {
-      if (!this.running || !this.stream) return
-      if (this.echoGated) {
-        this.chunkTimer = window.setTimeout(recordSlice, 1200)
-        return
-      }
-      const chunks: Blob[] = []
-      const rec = new MediaRecorder(this.stream, { mimeType })
-      this.recorder = rec
-      rec.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data)
-      }
-      rec.onstop = async () => {
-        if (!this.running) return
-        if (!this.echoGated && chunks.length > 0) {
-          const blob = new Blob(chunks, { type: mimeType })
-          if (blob.size > 1500) {
-            try {
-              const res = await api.transcribeChunk(blob, 'room.webm')
-              if (res.text) {
-                this.callbacks.onFinalUtterance(res.speaker || 'Palco', res.text, 'soniox-async')
-              }
-            } catch (error) {
-              this.callbacks.onError(error instanceof Error ? error.message : 'Errore trascrizione chunk')
-            }
-          }
-        }
-        if (this.running) recordSlice()
-      }
-      rec.start()
-      this.chunkTimer = window.setTimeout(() => {
-        if (rec.state === 'recording') rec.stop()
-      }, 6000)
-    }
-    recordSlice()
-  }
-
-  stop() {
-    this.running = false
-    this.flushFinal('soniox-rt')
+  private stopChunkRecorder() {
     if (this.chunkTimer) {
       window.clearTimeout(this.chunkTimer)
       this.chunkTimer = 0
@@ -1159,27 +1121,381 @@ export class SonioxMicController {
       }
     }
     this.recorder = null
-    if (this.ws) {
+  }
+
+  private startPingLoop(ws: WebSocket, gen: number) {
+    this.clearPingLoop()
+    this.pingTimer = window.setInterval(() => {
+      if (!this.running || this.ws !== ws || this.wsGeneration !== gen) {
+        this.clearPingLoop()
+        return
+      }
+      if (ws.readyState !== WebSocket.OPEN) return
+      if (this.pendingPingAt > 0 && Date.now() - this.pendingPingAt > 10_000) {
+        try {
+          ws.close()
+        } catch {
+          // ignore
+        }
+        return
+      }
+      this.pingSeq += 1
+      if (this.pendingPingAt === 0) this.pendingPingAt = Date.now()
       try {
-        if (this.ws.readyState === WebSocket.OPEN) this.ws.send('')
-        this.ws.close()
+        ws.send(JSON.stringify({ type: 'ping', id: this.pingSeq }))
+      } catch {
+        try {
+          ws.close()
+        } catch {
+          // ignore
+        }
+      }
+    }, 5000)
+  }
+
+  private async connectRealtimeWebSocket(forceFreshToken: boolean) {
+    if (!this.running || !this.stream) return
+    this.clearReconnectTimers()
+    const gen = ++this.wsGeneration
+    this.clearPingLoop()
+    this.wsReady = false
+
+    if (this.ws) {
+      const prev = this.ws
+      this.ws = null
+      try {
+        prev.close()
       } catch {
         // ignore
       }
+    }
+
+    let token: CachedSttToken
+    try {
+      token = await this.getSttToken(forceFreshToken)
+    } catch (error) {
+      if (!this.running || this.wsGeneration !== gen) return
+      const msg = error instanceof Error ? error.message : 'Token Soniox RT non disponibile'
+      if (msg.includes('503') || msg.includes('non configurata')) {
+        this.callbacks.onError(msg)
+        this.stop()
+        return
+      }
+      this.handleRealtimeDrop(true)
+      return
+    }
+
+    if (!this.running || this.wsGeneration !== gen) return
+    if (this.ctx?.state === 'suspended') {
+      this.ctx.resume().catch(() => {})
+    }
+
+    let ws: WebSocket
+    try {
+      ws = new WebSocket(token.wsUrl, ['soniox-api-key', token.apiKey])
+    } catch {
+      this.handleRealtimeDrop(true)
+      return
+    }
+    this.ws = ws
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error('Timeout connessione Soniox RT')), 8000)
+        ws.onopen = () => {
+          window.clearTimeout(timeout)
+          if (!this.running || this.ws !== ws || this.wsGeneration !== gen) {
+            ws.close()
+            resolve()
+            return
+          }
+          ws.send(
+            JSON.stringify({
+              model: token.model || 'stt-rt-v6',
+              audio_format: 'pcm_s16le',
+              sample_rate: 16000,
+              num_channels: 1,
+              language_hints: [this.language || 'it'],
+              language_hints_strict: true,
+              enable_language_identification: false,
+              enable_speaker_diarization: true,
+              enable_endpoint_detection: true,
+              max_endpoint_delay_ms: 1800,
+              context: SONIOX_STT_CONTEXT,
+            })
+          )
+          resolve()
+        }
+        ws.onerror = () => {
+          window.clearTimeout(timeout)
+          reject(new Error('Errore WebSocket Soniox RT'))
+        }
+        ws.onclose = () => {
+          window.clearTimeout(timeout)
+          reject(new Error('Connessione Soniox RT chiusa in avvio'))
+        }
+      })
+    } catch {
+      if (!this.running || this.wsGeneration !== gen) return
+      try {
+        ws.close()
+      } catch {
+        // ignore
+      }
+      if (this.ws === ws) this.ws = null
+      this.handleRealtimeDrop(forceFreshToken)
+      return
+    }
+
+    if (!this.running || this.ws !== ws || this.wsGeneration !== gen) {
+      try {
+        ws.close()
+      } catch {
+        // ignore
+      }
+      return
+    }
+
+    this.stopChunkRecorder()
+    this.wsReady = true
+    this.mode = 'soniox-rt'
+    this.callbacks.onModeChange('soniox-rt', 'Soniox RT streaming attivo')
+    this.startPingLoop(ws, gen)
+
+    let invalidateTokenOnClose = false
+
+    ws.onmessage = (event) => {
+      if (!this.running || this.ws !== ws || this.wsGeneration !== gen) return
+      try {
+        const payload = JSON.parse(String(event.data || '{}'))
+        if (payload.type === 'pong') {
+          this.pendingPingAt = 0
+          this.rtReconnectAttempts = 0
+          return
+        }
+        if (payload.error_code || payload.error_message) {
+          const code = Number(payload.error_code || 0)
+          const recoverable = code === 408 || code === 413 || code === 503 || code === 429
+          if (code === 401 || code === 403) invalidateTokenOnClose = true
+          if (!recoverable) {
+            this.callbacks.onError(`Soniox RT: ${payload.error_message || `HTTP ${code}`}`)
+          }
+          try {
+            ws.close()
+          } catch {
+            // ignore
+          }
+          return
+        }
+
+        this.rtReconnectAttempts = 0
+        const tokens = Array.isArray(payload.tokens) ? payload.tokens : []
+        let nonFinal = ''
+        let hitEndpoint = false
+        for (const tok of tokens) {
+          const text = String(tok.text || '')
+          if (text === '<end>' || text === '<fin>') {
+            hitEndpoint = true
+            continue
+          }
+          if (/^<[a-z_]+>$/i.test(text)) continue
+          const tokSpeaker = tok.speaker ? `Speaker ${tok.speaker}` : ''
+          if (tok.is_final) {
+            if (tokSpeaker && tokSpeaker !== this.currentSpeaker && this.finalBuffer.trim().length > 0) {
+              this.flushFinal('soniox-rt')
+            }
+            if (tokSpeaker) this.currentSpeaker = tokSpeaker
+            this.finalBuffer += text
+          } else {
+            if (tokSpeaker && !this.finalBuffer.trim()) this.currentSpeaker = tokSpeaker
+            nonFinal += text
+          }
+        }
+        const preview = `${this.finalBuffer}${nonFinal}`.replace(/\s+/g, ' ').trim()
+        this.callbacks.onInterim(preview, this.currentSpeaker)
+
+        if (hitEndpoint || this.finalBuffer.trim().length >= 240) {
+          this.flushFinal('soniox-rt')
+        } else if (this.finalBuffer.trim().length > 0) {
+          if (this.flushTimer) window.clearTimeout(this.flushTimer)
+          const waitMs = nonFinal.trim().length > 0 ? 5500 : 3200
+          this.flushTimer = window.setTimeout(() => this.flushFinal('soniox-rt'), waitMs)
+        }
+      } catch {
+        // Ignore malformed frame
+      }
+    }
+
+    ws.onerror = () => {
+      // onclose always follows and triggers reconnect
+    }
+
+    ws.onclose = () => {
+      if (this.ws !== ws || this.wsGeneration !== gen) return
       this.ws = null
+      this.wsReady = false
+      this.clearPingLoop()
+      if (!this.running) return
+      this.flushFinal('soniox-rt')
+      this.handleRealtimeDrop(invalidateTokenOnClose)
+    }
+  }
+
+  private handleRealtimeDrop(invalidateToken: boolean) {
+    if (!this.running) return
+    if (invalidateToken) this.cachedSttToken = null
+    this.rtReconnectAttempts += 1
+
+    if (this.rtReconnectAttempts <= 4) {
+      const delayMs = Math.min(4000, 400 * 2 ** (this.rtReconnectAttempts - 1))
+      this.mode = 'soniox-rt'
+      this.callbacks.onModeChange('soniox-rt', `Soniox RT: riconnessione (${this.rtReconnectAttempts}/4)...`)
+      const forceFresh = invalidateToken || this.rtReconnectAttempts >= 2
+      this.reconnectTimer = window.setTimeout(() => {
+        this.reconnectTimer = 0
+        if (this.running) this.connectRealtimeWebSocket(forceFresh)
+      }, delayMs)
+      return
+    }
+
+    if (this.mode !== 'soniox-chunk') {
+      this.mode = 'soniox-chunk'
+      this.callbacks.onModeChange('soniox-chunk', 'Fallback chunk attivo (ritento RT tra 25s)')
+      this.startChunkFallback()
+    }
+    this.rtRetryTimer = window.setTimeout(() => {
+      this.rtRetryTimer = 0
+      if (!this.running) return
+      this.rtReconnectAttempts = 0
+      this.connectRealtimeWebSocket(true)
+    }, 25_000)
+  }
+
+  private flushFinal(source: 'soniox-rt' | 'soniox-async') {
+    if (this.flushTimer) {
+      window.clearTimeout(this.flushTimer)
+      this.flushTimer = 0
+    }
+    const text = this.finalBuffer
+      .replace(/<(?:end|fin)>/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    this.finalBuffer = ''
+    this.callbacks.onInterim('', this.currentSpeaker)
+    if (text.length >= 2) {
+      this.callbacks.onFinalUtterance(this.currentSpeaker, text, source, false)
+    }
+  }
+
+  private startChunkFallback() {
+    if (!this.stream || !this.running || this.mode !== 'soniox-chunk') return
+    this.stopChunkRecorder()
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : 'audio/webm'
+
+    const recordSlice = () => {
+      if (!this.running || !this.stream || this.mode !== 'soniox-chunk') return
+      if (this.echoGated) {
+        this.chunkTimer = window.setTimeout(recordSlice, 600)
+        return
+      }
+      const chunks: Blob[] = []
+      const rec = new MediaRecorder(this.stream, { mimeType })
+      this.recorder = rec
+      this.sliceMaxLevel = 0
+
+      rec.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data)
+      }
+      rec.onstop = () => {
+        if (this.recorder === rec) this.recorder = null
+        const slicePeak = this.sliceMaxLevel
+        const gatedAtStop = this.echoGated
+
+        // Immediately start next recording slice so no speech is dropped during upload
+        if (this.running && this.mode === 'soniox-chunk') {
+          recordSlice()
+        }
+
+        if (!this.running || gatedAtStop || chunks.length === 0) return
+        if (this.audioPipelineActive && slicePeak < 0.012) return
+
+        const blob = new Blob(chunks, { type: mimeType })
+        if (blob.size <= 1500) return
+
+        this.chunkUploadChain = this.chunkUploadChain
+          .then(async () => {
+            if (!this.running) return
+            const res = await api.transcribeChunk(blob, 'room.webm')
+            if (!this.running) return
+            if (res.text) {
+              const alreadyPersisted = Boolean(res.appended || res.entry?.id)
+              this.callbacks.onFinalUtterance(res.speaker || 'Palco', res.text, 'soniox-async', alreadyPersisted)
+            }
+          })
+          .catch((error) => {
+            if (this.running) {
+              this.callbacks.onError(error instanceof Error ? error.message : 'Errore trascrizione chunk')
+            }
+          })
+      }
+      rec.start()
+      this.chunkTimer = window.setTimeout(() => {
+        if (rec.state === 'recording') rec.stop()
+      }, 6000)
+    }
+    recordSlice()
+  }
+
+  stop() {
+    this.running = false
+    this.wsGeneration += 1
+    this.wsReady = false
+    this.mode = 'off'
+    this.clearPingLoop()
+    this.clearReconnectTimers()
+    this.flushFinal('soniox-rt')
+    this.stopChunkRecorder()
+    if (this.ws) {
+      const ws = this.ws
+      this.ws = null
+      try {
+        if (ws.readyState === WebSocket.OPEN) ws.send('')
+        ws.close()
+      } catch {
+        // ignore
+      }
+    }
+    if (this.sourceNode) {
+      try {
+        this.sourceNode.disconnect()
+      } catch {
+        // ignore
+      }
+      this.sourceNode = null
     }
     if (this.processor) {
-      this.processor.disconnect()
+      try {
+        this.processor.disconnect()
+      } catch {
+        // ignore
+      }
       this.processor = null
     }
     if (this.silentSink) {
-      this.silentSink.disconnect()
+      try {
+        this.silentSink.disconnect()
+      } catch {
+        // ignore
+      }
       this.silentSink = null
     }
     if (this.ctx) {
       this.ctx.close().catch(() => {})
       this.ctx = null
     }
+    this.audioPipelineActive = false
     if (this.stream) {
       this.stream.getTracks().forEach((t) => t.stop())
       this.stream = null

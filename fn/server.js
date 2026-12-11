@@ -650,7 +650,8 @@ export function createSarahLiveApp(options = {}) {
     if (path === "/api/sarah-live/stt/transcribe" && method === "POST") {
       const audio = await readBody(req, MAX_AUDIO_BYTES);
       const filename = String(url.searchParams.get("filename") || "chunk.webm");
-      const result = await soniox.transcribeChunk(audio, { filename });
+      const language = storage.state.settings.language || "it";
+      const result = await soniox.transcribeChunk(audio, { filename, language });
       let entry = null;
       if (result.text) {
         entry = storage.appendTranscript({
@@ -660,7 +661,14 @@ export function createSarahLiveApp(options = {}) {
           source: "soniox-async",
         });
       }
-      return sendJson(res, 200, { text: result.text, speaker: result.speaker, entry, revision: storage.state.revision });
+      return sendJson(res, 200, {
+        text: result.text,
+        speaker: result.speaker,
+        entry,
+        appended: Boolean(entry),
+        deduplicated: Boolean(entry?.deduplicated),
+        revision: storage.state.revision,
+      });
     }
 
     if (path === "/api/sarah-live/transcript" && method === "POST") {
@@ -672,7 +680,11 @@ export function createSarahLiveApp(options = {}) {
         source: body.source || "soniox-rt",
       });
       if (!entry) return sendJson(res, 400, { error: "Testo trascrizione vuoto." });
-      return sendJson(res, 201, { entry, revision: storage.state.revision });
+      return sendJson(res, entry.deduplicated ? 200 : 201, {
+        entry,
+        deduplicated: Boolean(entry.deduplicated),
+        revision: storage.state.revision,
+      });
     }
 
     if (path === "/api/sarah-live/transcript" && method === "DELETE") {

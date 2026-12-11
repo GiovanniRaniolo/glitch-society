@@ -2005,3 +2005,131 @@ test("sarah-live interactive brochure phase: photo upload, public prompts up to 
   assert.ok(coraPuts.some((p) => p.path.includes("brochure-3.html")));
   assert.ok(coraPuts.some((p) => p.path.includes("index.html")));
 });
+
+test("sarah-live NOT-298: strict Italian STT context, Bearer chunk auth, and duplicate transcript protection", async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), "sarah-live-not298-"));
+  t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+  const seenSonioxBodies = [];
+
+  const sonioxMock = await startMockServer(async (req, res) => {
+    const url = new URL(req.url, "http://127.0.0.1");
+    if (url.pathname === "/v1/files" && req.method === "POST") {
+      await readBody(req);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ id: "file_not298" }));
+    }
+    if (url.pathname === "/v1/transcriptions" && req.method === "POST") {
+      const body = JSON.parse((await readBody(req)).toString("utf8"));
+      seenSonioxBodies.push(body);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ id: "tr_not298", status: "completed" }));
+    }
+    if (url.pathname === "/v1/transcriptions/tr_not298/transcript" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({
+        text: "Proviamo la demo brochure con Cora a Ragusa.<fin>",
+        tokens: [{ text: "Proviamo", speaker: "1" }],
+      }));
+    }
+    if (req.method === "DELETE") {
+      res.writeHead(200);
+      return res.end("{}");
+    }
+    res.writeHead(404);
+    res.end("{}");
+  });
+  t.after(() => sonioxMock.close());
+
+  const app = createSarahLiveApp({
+    dataDir,
+    password: "stage-password-2026",
+    sonioxApiKey: "test-soniox-key",
+    sonioxApiBase: sonioxMock.url,
+    sonioxTtsUrl: `${sonioxMock.url}/tts`,
+    enablePoller: false,
+  });
+  const baseUrl = await new Promise((r) =>
+    app.server.listen(0, "127.0.0.1", () => r(`http://127.0.0.1:${app.server.address().port}`))
+  );
+  t.after(() => app.close());
+
+  // Cross-origin Bearer token auth (no cookies)
+  const loginData = await (await fetch(`${baseUrl}/api/sarah-live/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password: "stage-password-2026" }),
+  })).json();
+  assert.ok(loginData.token);
+  const bearer = { Authorization: `Bearer ${loginData.token}` };
+
+  // 1. Chunk transcription passes strict single-language Italian + GL!TCH context & cleans <fin>
+  const chunkRes = await fetch(`${baseUrl}/api/sarah-live/stt/transcribe?filename=room.webm`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "audio/webm" },
+    body: Buffer.from("fake-webm-audio-not298"),
+  });
+  assert.equal(chunkRes.status, 200);
+  const chunkData = await chunkRes.json();
+  assert.equal(chunkData.text, "Proviamo la demo brochure con Cora a Ragusa.");
+  assert.equal(chunkData.appended, true);
+  assert.equal(chunkData.deduplicated, false);
+  assert.ok(chunkData.entry?.id);
+
+  assert.equal(seenSonioxBodies.length, 1);
+  assert.deepEqual(seenSonioxBodies[0].language_hints, ["it"]);
+  assert.equal(seenSonioxBodies[0].language_hints_strict, true);
+  assert.equal(seenSonioxBodies[0].enable_language_identification, false);
+  assert.ok(Array.isArray(seenSonioxBodies[0].context?.terms));
+  assert.ok(seenSonioxBodies[0].context.terms.includes("Cora"));
+  assert.ok(seenSonioxBodies[0].context.terms.includes("Demo Brochure"));
+
+  // 2. Immediate duplicate POST /transcript (e.g. from stale client or retry) is deduplicated
+  const dupRes = await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      speaker: "Speaker 1",
+      role: "room",
+      text: "Proviamo la demo brochure con Cora a Ragusa.",
+      source: "soniox-async",
+    }),
+  });
+  assert.equal(dupRes.status, 200);
+  const dupData = await dupRes.json();
+  assert.equal(dupData.deduplicated, true);
+  assert.equal(dupData.entry.id, chunkData.entry.id);
+
+  // 3. Control tokens <end>/<fin> are stripped and RT duplicates within 8s are deduplicated
+  const rt1 = await (await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({ speaker: "Speaker 1", role: "room", text: "Sarah, ci senti adesso?<end>", source: "soniox-rt" }),
+  })).json();
+  assert.equal(rt1.entry.text, "Sarah, ci senti adesso?");
+  assert.equal(rt1.deduplicated, false);
+
+  const rt2 = await (await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({ speaker: "Speaker 1", role: "room", text: "  sarah, ci senti adesso? ", source: "soniox-rt" }),
+  })).json();
+  assert.equal(rt2.deduplicated, true);
+  assert.equal(rt2.entry.id, rt1.entry.id);
+
+  // 4. Manual entries still allow intentional repetition
+  const man1 = await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({ speaker: "Regia", role: "room", text: "Prova microfono", source: "manual" }),
+  });
+  const man2 = await fetch(`${baseUrl}/api/sarah-live/transcript`, {
+    method: "POST",
+    headers: { ...bearer, "Content-Type": "application/json" },
+    body: JSON.stringify({ speaker: "Regia", role: "room", text: "Prova microfono", source: "manual" }),
+  });
+  assert.equal(man1.status, 201);
+  assert.equal(man2.status, 201);
+
+  const st = await (await fetch(`${baseUrl}/api/sarah-live/state`, { headers: bearer })).json();
+  assert.equal(st.state.transcript.length, 4);
+});
