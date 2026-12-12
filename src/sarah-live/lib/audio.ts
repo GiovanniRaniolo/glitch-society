@@ -1,5 +1,6 @@
 import { api } from './api'
 import { captionWindowForSpokenText, splitTextForRealtimeTts } from './captions'
+import { planRealtimeDrop } from './sttReconnect'
 
 export interface SpeechTelemetryFrame {
   rms: number
@@ -1258,6 +1259,7 @@ export class SonioxMicController {
 
     this.stopChunkRecorder()
     this.wsReady = true
+    this.rtReconnectAttempts = 0
     this.mode = 'soniox-rt'
     this.callbacks.onModeChange('soniox-rt', 'Soniox RT streaming attivo')
     this.startPingLoop(ws, gen)
@@ -1344,31 +1346,37 @@ export class SonioxMicController {
   private handleRealtimeDrop(invalidateToken: boolean) {
     if (!this.running) return
     if (invalidateToken) this.cachedSttToken = null
-    this.rtReconnectAttempts += 1
 
-    if (this.rtReconnectAttempts <= 4) {
-      const delayMs = Math.min(4000, 400 * 2 ** (this.rtReconnectAttempts - 1))
-      this.mode = 'soniox-rt'
-      this.callbacks.onModeChange('soniox-rt', `Soniox RT: riconnessione (${this.rtReconnectAttempts}/4)...`)
-      const forceFresh = invalidateToken || this.rtReconnectAttempts >= 2
-      this.reconnectTimer = window.setTimeout(() => {
-        this.reconnectTimer = 0
-        if (this.running) this.connectRealtimeWebSocket(forceFresh)
-      }, delayMs)
+    const plan = planRealtimeDrop(this.mode, this.rtReconnectAttempts, invalidateToken)
+    this.rtReconnectAttempts = plan.nextAttempts
+
+    if (plan.action === 'keep-chunk-probe') {
+      this.rtRetryTimer = window.setTimeout(() => {
+        this.rtRetryTimer = 0
+        if (!this.running || this.mode !== 'soniox-chunk') return
+        this.connectRealtimeWebSocket(plan.forceFreshToken)
+      }, plan.delayMs)
       return
     }
 
-    if (this.mode !== 'soniox-chunk') {
-      this.mode = 'soniox-chunk'
-      this.callbacks.onModeChange('soniox-chunk', 'Fallback chunk attivo (ritento RT tra 25s)')
-      this.startChunkFallback()
+    if (plan.action === 'retry-rt') {
+      this.mode = plan.nextMode
+      this.callbacks.onModeChange('soniox-rt', `Soniox RT: riconnessione (${plan.nextAttempts}/4)...`)
+      this.reconnectTimer = window.setTimeout(() => {
+        this.reconnectTimer = 0
+        if (this.running) this.connectRealtimeWebSocket(plan.forceFreshToken)
+      }, plan.delayMs)
+      return
     }
+
+    this.mode = plan.nextMode
+    this.callbacks.onModeChange('soniox-chunk', 'Fallback chunk attivo (ritento RT tra 25s)')
+    if (plan.shouldStartChunkFallback) this.startChunkFallback()
     this.rtRetryTimer = window.setTimeout(() => {
       this.rtRetryTimer = 0
-      if (!this.running) return
-      this.rtReconnectAttempts = 0
-      this.connectRealtimeWebSocket(true)
-    }, 25_000)
+      if (!this.running || this.mode !== 'soniox-chunk') return
+      this.connectRealtimeWebSocket(plan.forceFreshToken)
+    }, plan.delayMs)
   }
 
   private flushFinal(source: 'soniox-rt' | 'soniox-async') {

@@ -7,6 +7,7 @@ import test from "node:test";
 import { SarahBrain, coalesceTranscriptTurns, selectEligibleLiveAudience } from "../fn/brain.js";
 import { SarahMemoryBank, buildSarahStageSystemPrompt } from "../fn/sarah-memories.js";
 import { createSarahLiveApp } from "../fn/server.js";
+import { planRealtimeDrop } from "../src/sarah-live/lib/sttReconnect.ts";
 
 function startMockServer(handler) {
   return new Promise((resolve) => {
@@ -2132,4 +2133,38 @@ test("sarah-live NOT-298: strict Italian STT context, Bearer chunk auth, and dup
 
   const st = await (await fetch(`${baseUrl}/api/sarah-live/state`, { headers: bearer })).json();
   assert.equal(st.state.transcript.length, 4);
+});
+
+test("sarah-live NOT-306: chunk fallback background RT probe preserves soniox-chunk mode without 6s blackout", () => {
+  // 1. Attempts 1..4 from soniox-rt retry with exponential backoff
+  const p1 = planRealtimeDrop("soniox-rt", 0, false);
+  assert.equal(p1.action, "retry-rt");
+  assert.equal(p1.nextMode, "soniox-rt");
+  assert.equal(p1.nextAttempts, 1);
+  assert.equal(p1.delayMs, 400);
+  assert.equal(p1.forceFreshToken, false);
+
+  const p2 = planRealtimeDrop("soniox-rt", 1, false);
+  assert.equal(p2.action, "retry-rt");
+  assert.equal(p2.delayMs, 800);
+  assert.equal(p2.forceFreshToken, true);
+
+  const p4 = planRealtimeDrop("soniox-rt", 3, false);
+  assert.equal(p4.action, "retry-rt");
+  assert.equal(p4.delayMs, 3200);
+
+  // 2. Attempt 5 enters chunk fallback and schedules 25s RT probe
+  const p5 = planRealtimeDrop("soniox-rt", 4, false);
+  assert.equal(p5.action, "enter-chunk");
+  assert.equal(p5.nextMode, "soniox-chunk");
+  assert.equal(p5.shouldStartChunkFallback, true);
+  assert.equal(p5.delayMs, 25_000);
+
+  // 3. Background probe failure while already in soniox-chunk MUST keep soniox-chunk untouched (no blackout)
+  const probeFail = planRealtimeDrop("soniox-chunk", 5, true);
+  assert.equal(probeFail.action, "keep-chunk-probe");
+  assert.equal(probeFail.nextMode, "soniox-chunk");
+  assert.equal(probeFail.shouldStartChunkFallback, false);
+  assert.equal(probeFail.delayMs, 25_000);
+  assert.equal(probeFail.forceFreshToken, true);
 });
