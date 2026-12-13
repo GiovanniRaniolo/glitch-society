@@ -58,9 +58,9 @@ export const manifestoArticleContent = {
   galleryTitle: "Le slide del talk",
   galleryNote: "Le schede proyectate durante la serata del 12 dicembre, in ordine.",
   videoTitle: "Il reel verticale",
-  videoNote: "28 secondi, 1080×1920, servito da questo sito: nessun player esterno.",
+  videoNote: "28 secondi, formato verticale 9:16, servito da questo sito: nessun player esterno.",
   audioTitle: "La voce dal vivo",
-  audioNote: "La frase che ha chiuso il quarto atto, letta dalla registrazione della serata. Player self-hosted, zero script di terzi.",
+  audioNote: "La frase del quarto atto dalla trascrizione live, riletta in voce sintetica. Player self-hosted, zero script di terzi.",
   media: {
     slides: [
       "/manifesto/slides/00_Riferimento_Locandina_Sito.webp",
