@@ -26,6 +26,12 @@ Collegamenti: compiti aperti in [TASKS.md](TASKS.md); istruzioni d'avvio in [REA
 
 Esportazioni raccolte in `src/components/sections/index.ts`; composizione in `src/pages/Index.tsx`.
 
+## Pagine statiche oltre la home
+
+| Pagina | File | Testi | Note |
+|---|---|---|---|
+| Articolo long-form dal talk 12/12, /manifesto/di-chi-e-l-intelligenza | pages/ManifestoArticle.tsx | content/manifestoArticle.ts | galleria slide, video verticale MP4 e clip audio tutti self-hosted in public/manifesto/, nessun embed o script di terzi; route in App.tsx + entry statica in vite.config.ts |
+
 ## Componenti comuni (usati da più sezioni)
 
 | Argomento / parole chiave | File | Usato da |
