@@ -48,6 +48,10 @@ const staticRouteEntries = (): Plugin => ({
       desc: "Parla con Sarah Connor, ospite AI del 12 dicembre al Prima Classe di Ragusa con GL!TCH Society, pronta a mettere alla prova la nostra fiducia nell&#39;AI.",
     })
 
+    writeEntry('manifesto/di-chi-e-l-intelligenza', {
+      title: "Di chi è l'intelligenza che usiamo — GL!TCH Society",
+      desc: "Dal talk del 12 dicembre 2026 a Ragusa: di chi è il calcolo, la fiducia, la responsabilità. Articolo con slide, video e audio self-hosted.",
+    })
     writeEntry('sarah-live', {
       title: 'Sarah Connor LIVE — Proiezione 8-bit & Regia | GL!TCH Society',
       desc: 'Console live protetta da password per proiezione 8-bit, trascrizione microfono e interventi vocali di Sarah Connor — GL!TCH Society.',

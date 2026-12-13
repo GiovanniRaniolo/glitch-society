@@ -5,6 +5,7 @@ import Sarah from './pages/Sarah'
 import NotFound from './pages/NotFound'
 import PrivacyPolicy from './pages/PrivacyPolicy'
 import CookiePolicy from './pages/CookiePolicy'
+import ManifestoArticle from './pages/ManifestoArticle'
 import { ScrollToTop } from './components/ScrollToTop'
 import { IntroOnce } from './components/IntroOnce'
 import { NerdMode } from './components/nerd/NerdMode'
@@ -39,6 +40,7 @@ function AppShell() {
           <Route path="/sarah" element={<Sarah />} />
           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
           <Route path="/cookie-policy" element={<CookiePolicy />} />
+          <Route path="/manifesto/di-chi-e-l-intelligenza" element={<ManifestoArticle />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </IntroOnce>
