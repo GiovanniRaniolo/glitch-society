@@ -1,24 +1,17 @@
-// Testi della sezione "Prossimo evento" (componente: sections/FeaturedCourseSection.tsx).
-// Chi lo aggiorna: chi cambia l'evento in evidenza. Il nome del file resta "featuredCourse"
-// perché è citato da MAP.md e da content/hero.ts.
-// Evento attuale (T03): pub talk one-shot del 12 dicembre 2026, testi dalla locandina.
+// Testi della sezione evento in archivio (#next-event, componente: sections/FeaturedCourseSection.tsx).
+// Il nome del file resta "featuredCourse" perché è citato da MAP.md e da content/hero.ts.
+// Evento archiviato: pub talk del 12 dicembre 2026 al Prima Classe di Ragusa.
 
 import { siteContent } from './site'
 import { sarahContent } from './sarah'
 
-// Pulsante d'azione: per ora non c'è (link RSVP in attesa, T45).
-// Quando arriva: cta = { label: 'Prenota il tuo posto', url: 'https://…' }
-type EventCta = { label: string; url: string } | null
-
-const cta = null as EventCta
-
 export const featuredCourseContent = {
-  // Nome della sezione nella pagina: il pulsante "Prossimo Evento" della Hero porta qui (#next-event)
+  // Ancora stabile nella pagina: Hero e breadcrumb articolo (/manifesto/di-chi-e-l-intelligenza) puntano qui (#next-event)
   anchor: 'next-event',
-  badge: 'PROSSIMO EVENTO · ONE SHOT',
+  badge: 'EVENTO · 12.12.2026',
 
-  // Righe "di sistema" in alto nel box, solo decorative (riprese dalla locandina)
-  statusLines: ['PUB TALK MODE: AI', 'STATUS: ONLINE_BUT_BORED'],
+  // Righe "di sistema" in alto nel box, decorative in stile terminale
+  statusLines: ['PUB TALK ARCHIVE: 12.12.2026', 'STATUS: LOG_SAVED'],
 
   // Titolo su tre righe, nei tre colori della locandina: bianco, fucsia, verde
   title: {
@@ -28,7 +21,7 @@ export const featuredCourseContent = {
   },
   subtitle: "Talk sull'AI, agenti e il futuro (con birra).",
   description:
-    "Una serata, una birra, zero slide noiose. Parliamo di intelligenza artificiale e di agenti AI: cosa sanno fare davvero, cosa no, e perché i robot non stanno per prendere il controllo.",
+    "Una serata, una birra, zero slide noiose. Abbiamo parlato di intelligenza artificiale e agenti AI: cosa sanno fare davvero, cosa no, e perché l'ultima parola resta a un essere umano.",
 
   // Frasi della locandina, mostrate come avvisi del terminale
   notices: [
@@ -42,7 +35,7 @@ export const featuredCourseContent = {
       icon: 'calendar',
       label: 'Quando',
       value: 'Sabato 12 Dicembre 2026',
-      subvalue: '17:00 – 19:00 circa',
+      subvalue: '17:00 – 19:00',
     },
     location: {
       icon: 'mapPin',
@@ -64,39 +57,15 @@ export const featuredCourseContent = {
     },
   },
 
-  // Sezione "Dettagli" nel box, sotto le schede (26/11): estratto del testo di presentazione dell'evento.
-  // Le frasi sono quelle del testo originale; `anchor` permette il link diretto (#dettagli).
+  // Sezione "Dettagli" in modalità archivio (#dettagli): sintesi in max 2 righe + CTA diario + Sarah Connor.
   about: {
     anchor: 'dettagli',
     prompt: 'cat dettagli.txt',
-    title: 'Dettagli',
-    intro:
-      'Il 12 dicembre, con GL!TCH Society, partiamo da Terminator per parlare dell’intelligenza artificiale che è già nelle nostre vite: algoritmi che selezionano ciò che vediamo, strumenti che creano contenuti e agenti a cui affidiamo compiti e decisioni. Il futuro, a quanto pare, passa anche da email, notifiche e scartoffie digitali.',
-    article: {
-      label: "Leggi l'articolo dell'incontro",
-      url: '/manifesto/di-chi-e-l-intelligenza',
-      note: 'Il talk del 12 dicembre in long-form: testo, slide, reel verticale e fonti, tutto self-hosted.',
-    },
-    topics: {
-      title: 'Di cosa parliamo',
-      text: 'Tra esempi concreti, ironia e domande dal pubblico, esploreremo come queste tecnologie stanno cambiando il lavoro, le relazioni e il nostro modo di informarci.',
-      questions: [
-        'Cosa possiamo affidare a un agente AI?',
-        'Quanto controllo siamo disposti a cedere?',
-        'Come distinguiamo una possibilità concreta da una promessa da fantascienza?',
-      ],
-    },
-    ethics: {
-      title: 'Etica dell’AI',
-      text: 'Chi risponde quando un sistema sbaglia, come tutelare la privacy e cosa succede quando gli algoritmi riproducono pregiudizi e discriminazioni. Ci chiederemo quali responsabilità hanno le persone che sviluppano e usano questi strumenti, e quali decisioni vogliamo continuare a prendere in prima persona.',
-    },
-    audience: {
-      title: 'Per chi',
-      text: 'Una chiacchierata aperta anche a chi non è del settore, per capire cosa sta succedendo e come mantenere la capacità di scegliere, contestare e, quando serve, spegnere.',
-    },
+    summary:
+      "Il 12 dicembre abbiamo parlato di intelligenza artificiale, etica e responsabilità. Diario completo — galleria, reel e fonti — nell'articolo.",
     guest: {
       label: 'Ospite speciale',
-      text: 'Un’agente AI nei panni di Sarah Connor, pronta a mettere alla prova la nostra fiducia nelle macchine.',
+      text: "Sarah Connor, l'agente AI del 12 dicembre: la chat è ancora aperta.",
       avatar: sarahContent.avatar,
       cta: {
         label: 'Parla con Sarah',
@@ -104,6 +73,30 @@ export const featuredCourseContent = {
       },
     },
   },
+
+  // Foto reali scattate durante la serata al Prima Classe (self-hosted in public/manifesto/photos/)
+  photos: [
+    {
+      thumb: '/manifesto/photos/prima-classe-sala-sarah-thumb.webp',
+      full: '/manifesto/photos/prima-classe-sala-sarah.webp',
+      width: 1600,
+      height: 1200,
+      alt: "La sala del Prima Classe di Ragusa il 12 dicembre 2026 con l'avatar 8-bit di Sarah Connor sullo schermo.",
+      hint: 'Sala e Sarah live · ingrandisci',
+      closeLabel: 'Chiudi foto della sala',
+      cropClass: 'aspect-[4/3] object-cover object-center',
+    },
+    {
+      thumb: '/manifesto/photos/prima-classe-talk-terminator-thumb.webp',
+      full: '/manifesto/photos/prima-classe-talk-terminator.webp',
+      width: 1200,
+      height: 1600,
+      alt: "Il talk del 12 dicembre 2026 al Prima Classe di Ragusa davanti alla slide Terminator è già qui. Ma è noioso.",
+      hint: 'Sul palco al Prima Classe · ingrandisci',
+      closeLabel: 'Chiudi foto del talk',
+      cropClass: 'aspect-[4/3] object-cover object-[50%_26%]',
+    },
+  ],
 
   // Locandina: miniatura nel box, si ingrandisce al clic (file in public/)
   poster: {
@@ -116,18 +109,30 @@ export const featuredCourseContent = {
     closeLabel: 'Chiudi la locandina',
   },
 
-  cta,
+  // CTA principale in modalità archivio: porta al diario long-form dell'incontro
+  cta: {
+    label: "Leggi il diario dell'incontro",
+    url: '/manifesto/di-chi-e-l-intelligenza',
+  },
 
-  // Pulsanti Instagram sotto il motto (T47). `tone` sceglie il colore: green o pink.
+  // Ponti verso i canali sotto il motto
   socials: [
     {
       label: '@glitchsociety_dev',
       url: siteContent.instagramUrl,
+      icon: 'instagram',
+      tone: 'green',
+    },
+    {
+      label: 'Telegram',
+      url: 'https://t.me/glitchsociety_dev',
+      icon: 'telegram',
       tone: 'green',
     },
     {
       label: '@primaclasseragusa',
       url: 'https://www.instagram.com/primaclasseragusa',
+      icon: 'instagram',
       tone: 'pink',
     },
   ] as const,

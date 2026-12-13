@@ -35,7 +35,7 @@ export const heroContent = {
   cta: {
     // Porta alla sezione del corso/evento nella stessa pagina (T20)
     primary: {
-      label: "Prossimo Evento",
+      label: "Evento 12.12",
       url: `#${featuredCourseContent.anchor}`
     },
     secondary: {

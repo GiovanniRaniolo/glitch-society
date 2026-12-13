@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { ArrowRight, Quote } from "lucide-react";
 import { Header, Footer } from "@/components/sections";
 import { PageMeta } from "@/components/PageMeta";
+import { ImageLightbox } from "@/components/ImageLightbox";
 import { manifestoArticleContent as c } from "@/content/manifestoArticle";
 
 const ManifestoArticle = () => {
@@ -15,6 +16,15 @@ const ManifestoArticle = () => {
       <Header />
 
       <main className="container mx-auto px-4 py-14 max-w-3xl">
+        <nav aria-label="Breadcrumb" className="mb-6">
+          <Link
+            to={c.breadcrumb.url}
+            className="inline-flex items-center font-mono text-xs tracking-wider text-muted-foreground hover:text-primary border border-border hover:border-primary/60 px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {c.breadcrumb.label}
+          </Link>
+        </nav>
+
         <motion.p
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
@@ -96,6 +106,32 @@ const ManifestoArticle = () => {
                 width={1080}
                 height={1350}
                 className="rounded-lg border border-border w-full h-auto hover:border-primary/60 transition-colors"
+              />
+            ))}
+          </div>
+        </section>
+
+        <section className="mb-12">
+          <h2 className="text-2xl font-bold mb-4">
+            <span className="font-mono text-primary text-sm mr-3">FOTO //</span>
+            {c.photosTitle}
+          </h2>
+          <p className="text-sm text-muted-foreground mb-4">{c.photosNote}</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {c.media.photos.map((photo) => (
+              <ImageLightbox
+                key={photo.full}
+                thumb={photo.thumb}
+                full={photo.full}
+                width={photo.width}
+                height={photo.height}
+                alt={photo.alt}
+                hint={photo.hint}
+                closeLabel={photo.closeLabel}
+                imgClassName={photo.cropClass}
+                frameClassName="border-border hover:border-primary/60 shadow-none group-focus-visible:ring-primary"
+                hintClassName="text-muted-foreground"
+                className="w-full"
               />
             ))}
           </div>

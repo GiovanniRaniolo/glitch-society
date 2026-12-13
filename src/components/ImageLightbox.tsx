@@ -12,12 +12,15 @@ type ImageLightboxProps = {
   hint: string
   closeLabel: string
   className?: string
+  imgClassName?: string
+  frameClassName?: string
+  hintClassName?: string
 }
 
 // Immagine piccola che al clic si apre grande sopra la pagina.
 // Si chiude con la X, con il tasto Esc o cliccando fuori dall'immagine.
 // Usa <dialog> del browser: Esc, focus e sfondo scuro sono già gestiti.
-// Usato da: sections/FeaturedCourseSection.tsx (locandina dell'evento).
+// Usato da: sections/FeaturedCourseSection.tsx (locandina e foto) e pages/ManifestoArticle.tsx.
 export const ImageLightbox = ({
   thumb,
   full,
@@ -27,6 +30,9 @@ export const ImageLightbox = ({
   hint,
   closeLabel,
   className = '',
+  imgClassName = 'h-auto',
+  frameClassName = 'border-neon-green/40 shadow-[0_0_24px_hsl(var(--neon-pink)/0.25)] group-hover:border-neon-pink group-hover:shadow-[0_0_32px_hsl(var(--neon-pink)/0.45)] group-focus-visible:ring-neon-green',
+  hintClassName = 'text-neon-green/80',
 }: ImageLightboxProps) => {
   const dialogRef = useRef<HTMLDialogElement>(null)
   // L'immagine grande si scarica solo al primo clic, non con la pagina
@@ -47,7 +53,9 @@ export const ImageLightbox = ({
         aria-haspopup="dialog"
         className={`group block text-left focus-visible:outline-none ${className}`}
       >
-        <span className="relative block overflow-hidden rounded-lg border border-neon-green/40 shadow-[0_0_24px_hsl(var(--neon-pink)/0.25)] transition-all duration-300 group-hover:border-neon-pink group-hover:shadow-[0_0_32px_hsl(var(--neon-pink)/0.45)] group-focus-visible:ring-2 group-focus-visible:ring-neon-green">
+        <span
+          className={`relative block overflow-hidden rounded-lg border transition-all duration-300 group-focus-visible:ring-2 ${frameClassName}`}
+        >
           <img
             src={thumb}
             alt={alt}
@@ -55,13 +63,13 @@ export const ImageLightbox = ({
             height={height}
             loading="lazy"
             decoding="async"
-            className="block w-full h-auto transition-transform duration-300 group-hover:scale-105"
+            className={`block w-full transition-transform duration-300 group-hover:scale-105 ${imgClassName}`}
           />
           <span className="absolute bottom-2 right-2 flex items-center justify-center w-8 h-8 rounded-md bg-black/70 text-neon-green">
             <Maximize2 className="w-4 h-4" aria-hidden="true" />
           </span>
         </span>
-        <span className="mt-2 block text-center font-mono text-xs text-neon-green/80">
+        <span className={`mt-2 block text-center font-mono text-xs ${hintClassName}`}>
           {'> '}
           {hint}
         </span>

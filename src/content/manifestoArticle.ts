@@ -3,6 +3,10 @@ import { siteContent } from "./site";
 // Testi della pagina articolo long-form dal talk del 12 dicembre 2026.
 // Usato da: pages/ManifestoArticle.tsx (vedi MAP.md).
 export const manifestoArticleContent = {
+  breadcrumb: {
+    label: "← Evento 12.12",
+    url: "/#next-event"
+  },
   title: "Di chi è l'intelligenza che usiamo",
   kicker: "DAL TALK DEL 12 DICEMBRE 2026 // PRIMA CLASSE, RAGUSA",
   lede: "Dal confronto di GL!TCH Society del 12 dicembre 2026 a Ragusa esce una tesi secca: non conta quanto diventano potenti le macchine, ma quanto controllo teniamo nello spazio fisico e digitale che abitiamo.",
@@ -75,6 +79,8 @@ export const manifestoArticleContent = {
   },
   galleryTitle: "Le slide del talk",
   galleryNote: "Le schede proyectate durante la serata del 12 dicembre, in ordine.",
+  photosTitle: "La serata al Prima Classe",
+  photosNote: "Due scatti dal vivo del 12 dicembre a Ragusa, serviti direttamente da questo sito.",
   videoTitle: "Il reel verticale",
   videoNote: "28 secondi, formato verticale 9:16, servito da questo sito: nessun player esterno.",
   audioTitle: "La voce dal vivo",
@@ -91,6 +97,28 @@ export const manifestoArticleContent = {
       "/manifesto/slides/07_il_nodo_etico_deepfake.webp",
       "/manifesto/slides/08_demo_live_60_secondi.webp",
       "/manifesto/slides/09_finale_lavoro_cora.webp"
+    ],
+    photos: [
+      {
+        thumb: "/manifesto/photos/prima-classe-sala-sarah-thumb.webp",
+        full: "/manifesto/photos/prima-classe-sala-sarah.webp",
+        width: 1600,
+        height: 1200,
+        alt: "La sala del Prima Classe di Ragusa il 12 dicembre 2026 con l'avatar 8-bit di Sarah Connor sullo schermo.",
+        hint: "Sala e Sarah live · ingrandisci",
+        closeLabel: "Chiudi foto della sala",
+        cropClass: "aspect-[4/3] object-cover object-center"
+      },
+      {
+        thumb: "/manifesto/photos/prima-classe-talk-terminator-thumb.webp",
+        full: "/manifesto/photos/prima-classe-talk-terminator.webp",
+        width: 1200,
+        height: 1600,
+        alt: "Il talk del 12 dicembre 2026 al Prima Classe di Ragusa davanti alla slide Terminator è già qui. Ma è noioso.",
+        hint: "Sul palco al Prima Classe · ingrandisci",
+        closeLabel: "Chiudi foto del talk",
+        cropClass: "aspect-[4/3] object-cover object-[50%_26%]"
+      }
     ],
     video: "/manifesto/reel-verticale.mp4",
     videoPoster: "/manifesto/slides/01_cover_terminator_noioso.webp",

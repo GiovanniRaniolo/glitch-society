@@ -337,7 +337,11 @@ export const NerdMode = () => {
               </span>
             )),
             <span>
-              Locandina:{' '}
+              Diario:{' '}
+              <a className="text-primary underline underline-offset-4" href={ev.cta.url}>
+                {ev.cta.label}
+              </a>
+              {' · '}Locandina:{' '}
               <a className="text-primary underline underline-offset-4" href={ev.poster.full} target="_blank" rel="noopener noreferrer">
                 {ev.poster.full.slice(1)}
               </a>

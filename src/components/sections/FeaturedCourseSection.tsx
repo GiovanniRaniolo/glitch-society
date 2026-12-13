@@ -1,13 +1,13 @@
 import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Instagram, Sparkles } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 import { featuredCourseContent } from '@/content/featuredCourse'
 import { SectionHeader } from '@/components/SectionHeader'
 import { CtaLink } from '@/components/CtaLink'
 import { ImageLightbox } from '@/components/ImageLightbox'
 import { getIcon } from '@/components/icons'
 
-// Sezione "Prossimo evento" (#next-event). Testi in content/featuredCourse.ts.
+// Sezione evento in modalità archivio (#next-event). Testi in content/featuredCourse.ts.
 // Stile del box ripreso dalla locandina (T03): terminale nero, fucsia e verde (colori `neon`).
 export const FeaturedCourseSection = () => {
   const {
@@ -21,6 +21,7 @@ export const FeaturedCourseSection = () => {
     tagline,
     details,
     about,
+    photos,
     poster,
     cta,
     socials,
@@ -36,7 +37,7 @@ export const FeaturedCourseSection = () => {
           transition={{ duration: 0.6 }}
           className="max-w-6xl mx-auto"
         >
-          <SectionHeader badge={badge} badgeIcon={Sparkles} className="mb-10" />
+          <SectionHeader badge={badge} className="mb-10" />
 
           {/* Box dell'evento, in stile terminale */}
           <motion.div
@@ -131,56 +132,23 @@ export const FeaturedCourseSection = () => {
                 })}
               </div>
 
-              {/* Dettagli: estratto del testo di presentazione (#dettagli) */}
+              {/* Dettagli in modalità archivio (#dettagli): sintesi entro 2 righe + CTA diario + Sarah */}
               <div
                 id={about.anchor}
-                className="scroll-mt-24 border-t border-dashed border-neon-green/30 pt-8 md:pt-10 mb-10"
+                className="scroll-mt-24 border-t border-dashed border-neon-green/30 pt-8 mb-10"
               >
                 <p aria-hidden="true" className="font-mono text-xs md:text-sm text-neon-green mb-3">
                   gl!tch@society:~$ {about.prompt}
                 </p>
-                <h3 className="font-display text-3xl md:text-4xl text-foreground mb-6">{about.title}</h3>
 
-                <p className="text-lg md:text-xl text-foreground leading-relaxed max-w-3xl mb-4">
-                  {about.intro}
+                <p className="text-base md:text-lg text-foreground leading-relaxed max-w-3xl mb-6">
+                  {about.summary}
                 </p>
 
-                {/* Articolo long-form dell'incontro del 12/12 */}
-                <div className="mb-10">
-                  <Link
-                    to={about.article.url}
-                    className="inline-flex items-center gap-2 border border-neon-green/60 px-4 py-2 font-mono text-sm text-neon-green hover:bg-neon-green hover:text-black transition-colors"
-                  >
-                    {'>'} {about.article.label}
-                    <ArrowRight aria-hidden="true" className="w-4 h-4" />
-                  </Link>
-                  <p className="font-mono text-xs text-muted-foreground mt-2">{about.article.note}</p>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14 mb-10">
-                  <div>
-                    <h4 className="font-display text-xl text-neon-green mb-3">{about.topics.title}</h4>
-                    <p className="text-muted-foreground leading-relaxed mb-5">{about.topics.text}</p>
-                    <ul className="space-y-3">
-                      {about.topics.questions.map((q) => (
-                        <li key={q} className="flex gap-3 text-foreground leading-snug">
-                          <span aria-hidden="true" className="font-mono text-neon-pink shrink-0">?&gt;</span>
-                          <span>{q}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <div className="space-y-8">
-                    <div>
-                      <h4 className="font-display text-xl text-neon-green mb-3">{about.ethics.title}</h4>
-                      <p className="text-muted-foreground leading-relaxed">{about.ethics.text}</p>
-                    </div>
-                    <div>
-                      <h4 className="font-display text-xl text-neon-green mb-3">{about.audience.title}</h4>
-                      <p className="text-muted-foreground leading-relaxed">{about.audience.text}</p>
-                    </div>
-                  </div>
+                <div className="mb-8">
+                  <CtaLink href={cta.url} variant="primary" icon={ArrowRight} iconEnd>
+                    {cta.label}
+                  </CtaLink>
                 </div>
 
                 {/* Ospite speciale */}
@@ -216,31 +184,45 @@ export const FeaturedCourseSection = () => {
                 </div>
               </div>
 
-              {/* Motto, pulsante RSVP (compare solo se c'è il link) e Instagram */}
+              {/* Scatti reali della serata del 12 dicembre al Prima Classe */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-10">
+                {photos.map((photo) => (
+                  <ImageLightbox
+                    key={photo.full}
+                    thumb={photo.thumb}
+                    full={photo.full}
+                    width={photo.width}
+                    height={photo.height}
+                    alt={photo.alt}
+                    hint={photo.hint}
+                    closeLabel={photo.closeLabel}
+                    imgClassName={photo.cropClass}
+                    className="w-full"
+                  />
+                ))}
+              </div>
+
+              {/* Motto e ponti verso i canali */}
               <div className="text-center">
                 <p className="font-mono text-sm md:text-base uppercase tracking-wider text-neon-green">
                   {'> '}
                   {tagline}
                   <span aria-hidden="true" className="terminal-cursor ml-1">_</span>
                 </p>
-                {cta && (
-                  <div className="mt-8">
-                    <CtaLink href={cta.url} icon={ArrowRight} iconEnd>
-                      {cta.label}
-                    </CtaLink>
-                  </div>
-                )}
                 <div className="mt-8 flex flex-col sm:flex-row flex-wrap gap-4 justify-center">
-                  {socials.map((social) => (
-                    <CtaLink
-                      key={social.url}
-                      href={social.url}
-                      icon={Instagram}
-                      variant={social.tone === 'pink' ? 'neonPink' : 'neonGreen'}
-                    >
-                      {social.label}
-                    </CtaLink>
-                  ))}
+                  {socials.map((social) => {
+                    const SocialIcon = getIcon(social.icon) ?? undefined
+                    return (
+                      <CtaLink
+                        key={social.url}
+                        href={social.url}
+                        icon={SocialIcon}
+                        variant={social.tone === 'pink' ? 'neonPink' : 'neonGreen'}
+                      >
+                        {social.label}
+                      </CtaLink>
+                    )
+                  })}
                 </div>
               </div>
             </div>

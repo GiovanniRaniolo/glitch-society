@@ -27,7 +27,7 @@ export const nerdContent = {
     { cmd: 'chi-siamo', text: 'chi siamo e con chi lavoriamo' },
     { cmd: 'mission', text: "consulenza e formazione sull'AI" },
     { cmd: 'etica', text: 'cosa facciamo sempre e cosa mai' },
-    { cmd: 'evento', text: 'il prossimo evento' },
+    { cmd: 'evento', text: "l'evento del 12 dicembre" },
     { cmd: 'sarah', text: "apre la chat con l'ospite AI Sarah Connor (/sarah)" },
     { cmd: 'community', text: 'il canale Telegram' },
     { cmd: 'partner', text: 'chi costruisce con noi' },
@@ -59,6 +59,6 @@ export const nerdContent = {
   matrixHint: 'tocca o premi un tasto per fermarla',
   beer: ['   .~~~~.', '   i====i_', '   |cccc|_)', '   |cccc|', "   `-==-'"],
   // seguito dal comando cliccabile «evento»
-  beerText: 'La prossima si beve al pub talk del 12 dicembre. Scrivi',
+  beerText: 'Il pub talk del 12 dicembre è già in archivio. Scrivi',
   hidden: '.birra',
 }
