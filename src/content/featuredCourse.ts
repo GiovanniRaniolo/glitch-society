@@ -72,6 +72,11 @@ export const featuredCourseContent = {
     title: 'Dettagli',
     intro:
       'Il 12 dicembre, con GL!TCH Society, partiamo da Terminator per parlare dell’intelligenza artificiale che è già nelle nostre vite: algoritmi che selezionano ciò che vediamo, strumenti che creano contenuti e agenti a cui affidiamo compiti e decisioni. Il futuro, a quanto pare, passa anche da email, notifiche e scartoffie digitali.',
+    article: {
+      label: "Leggi l'articolo dell'incontro",
+      url: '/manifesto/di-chi-e-l-intelligenza',
+      note: 'Il talk del 12 dicembre in long-form: testo, slide, reel verticale e fonti, tutto self-hosted.',
+    },
     topics: {
       title: 'Di cosa parliamo',
       text: 'Tra esempi concreti, ironia e domande dal pubblico, esploreremo come queste tecnologie stanno cambiando il lavoro, le relazioni e il nostro modo di informarci.',

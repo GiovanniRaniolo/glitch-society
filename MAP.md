@@ -30,7 +30,7 @@ Esportazioni raccolte in `src/components/sections/index.ts`; composizione in `sr
 
 | Pagina | File | Testi | Note |
 |---|---|---|---|
-| Articolo long-form dal talk 12/12, /manifesto/di-chi-e-l-intelligenza | pages/ManifestoArticle.tsx | content/manifestoArticle.ts | galleria slide, video verticale MP4 e clip audio tutti self-hosted in public/manifesto/, nessun embed o script di terzi; route in App.tsx + entry statica in vite.config.ts |
+| Articolo long-form dal talk 12/12, /manifesto/di-chi-e-l-intelligenza | pages/ManifestoArticle.tsx | content/manifestoArticle.ts | galleria slide, video verticale MP4 e clip audio tutti self-hosted in public/manifesto/, nessun embed o script di terzi; sezione 06 = presentazione dell'associazione (testo Jitzu 13/12); route in App.tsx + entry statica in vite.config.ts |
 
 ## Componenti comuni (usati da più sezioni)
 

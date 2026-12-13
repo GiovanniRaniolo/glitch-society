@@ -63,6 +63,25 @@ const ManifestoArticle = () => {
 
         <section className="mb-12">
           <h2 className="text-2xl font-bold mb-4">
+            <span className="font-mono text-primary text-sm mr-3">{c.association.n} //</span>
+            {c.association.title}
+          </h2>
+          {c.association.body.map((p, i) => (
+            <p key={i} className="leading-relaxed mb-4 text-foreground/90">{p}</p>
+          ))}
+          <a
+            href={c.association.cta.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-lg border border-primary px-5 py-2.5 font-mono text-sm hover:bg-primary/10 transition-colors mt-2"
+          >
+            {c.association.cta.label}: {c.association.cta.handle}
+            <ArrowRight className="h-4 w-4" aria-hidden />
+          </a>
+        </section>
+
+        <section className="mb-12">
+          <h2 className="text-2xl font-bold mb-4">
             <span className="font-mono text-primary text-sm mr-3">MEDIA //</span>
             {c.galleryTitle}
           </h2>

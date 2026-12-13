@@ -10,7 +10,7 @@ export const manifestoContent = {
   mission: {
     badge: "LA NOSTRA MISSION",
     title: "Persone al centro, AI al fianco.",
-    description: "Usiamo l'AI per dare alle persone più strumenti, non per toglierle di mezzo: dati più chiari, scelte più consapevoli, decisioni che restano umane."
+    description: "Usiamo l'AI per dare alle persone più strumenti, non per toglierle di mezzo: dati più chiari, scelte più consapevoli, decisioni che restano umane. Dal gennaio 2027 GL!TCH Society è un'associazione a Ragusa: una terza strada tra allarmismo e magia, per costruire gli anticorpi dell'educazione digitale con incontri dal vivo sul territorio."
   },
   columns: [
     {

@@ -1,3 +1,5 @@
+import { siteContent } from "./site";
+
 // Testi della pagina articolo long-form dal talk del 12 dicembre 2026.
 // Usato da: pages/ManifestoArticle.tsx (vedi MAP.md).
 export const manifestoArticleContent = {
@@ -55,6 +57,22 @@ export const manifestoArticleContent = {
       ]
     }
   ],
+  association: {
+    n: "06",
+    title: "GL!TCH Society: l'associazione",
+    body: [
+      "Di tecnologia e intelligenza artificiale si parla quasi sempre in due modi: per spaventare o per vendere magia. GL!TCH Society prende forma di associazione a Ragusa, da gennaio 2027, per aprire una terza strada: costruire gli anticorpi dell'educazione digitale. Al centro ci sono le persone; la tecnologia è uno strumento per guadagnare tempo, risorse e qualità.",
+      "L'associazione unisce persone, aziende, altre associazioni e chiunque, sul territorio, voglia partecipare e capire cosa sta cambiando. Lavora su educazione all'informatica, formazione e divulgazione. Lo fa con una serie di incontri dal vivo: spazi informali e aperti al dialogo, che affiancano alla discussione prove pratiche pensate anche per chi non è del mestiere.",
+      "I temi cardine tengono insieme informatica ed etica: intelligenza artificiale, privacy e open source. Nessun allarmismo, ma consapevolezza. Quando fabbricare contenuti verosimili ma falsi è diventato facilissimo, la prima difesa è capire come funzionano i sistemi e verificare prima di fidarsi.",
+      "A muovere il gruppo sono quattro impegni concreti. Mettere l'etica all'inizio, quando si creano e si usano gli strumenti. Dichiarare quando una persona interagisce direttamente con un'AI che ascolta, risponde o processa. Capire cosa succede dietro il software e lasciare l'ultima parola a un essere umano: la responsabilità ricade sempre su chi guida, non sulla macchina. Tenere ferme tre linee nette: non sorvegliare, non manipolare, non impersonare nessuno, neppure per scherzo. È facile, ed è sbagliato.",
+      "Chi vuole iscriversi o seguire i prossimi appuntamenti passa dal sito e dalla pagina Instagram, mentre il cuore dell'associazione vive in rete e conta di riunirsi spesso in una sala, un incontro dopo l'altro. Niente paura e niente delega cieca: le tecnologie accelerano, il controllo resta nelle mani di chi le usa."
+    ],
+    cta: {
+      label: "Seguici su Instagram",
+      url: siteContent.instagramUrl,
+      handle: "@glitchsociety_dev"
+    }
+  },
   galleryTitle: "Le slide del talk",
   galleryNote: "Le schede proyectate durante la serata del 12 dicembre, in ordine.",
   videoTitle: "Il reel verticale",

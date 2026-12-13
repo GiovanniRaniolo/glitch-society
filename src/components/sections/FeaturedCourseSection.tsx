@@ -141,9 +141,21 @@ export const FeaturedCourseSection = () => {
                 </p>
                 <h3 className="font-display text-3xl md:text-4xl text-foreground mb-6">{about.title}</h3>
 
-                <p className="text-lg md:text-xl text-foreground leading-relaxed max-w-3xl mb-10">
+                <p className="text-lg md:text-xl text-foreground leading-relaxed max-w-3xl mb-4">
                   {about.intro}
                 </p>
+
+                {/* Articolo long-form dell'incontro del 12/12 */}
+                <div className="mb-10">
+                  <Link
+                    to={about.article.url}
+                    className="inline-flex items-center gap-2 border border-neon-green/60 px-4 py-2 font-mono text-sm text-neon-green hover:bg-neon-green hover:text-black transition-colors"
+                  >
+                    {'>'} {about.article.label}
+                    <ArrowRight aria-hidden="true" className="w-4 h-4" />
+                  </Link>
+                  <p className="font-mono text-xs text-muted-foreground mt-2">{about.article.note}</p>
+                </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-14 mb-10">
                   <div>
