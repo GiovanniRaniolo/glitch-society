@@ -45,7 +45,7 @@ const staticRouteEntries = (): Plugin => ({
 
     writeEntry('eventi', {
       title: 'Eventi — Prossimi incontri e archivio | GL!TCH Society',
-      desc: "Gli incontri dal vivo di GL!TCH Society a Ragusa: il prossimo pub talk «Gli Agenti del Potere» (data da definire) e l&#39;archivio completo dell&#39;evento del 12 dicembre 2026.",
+      desc: "Gli incontri dal vivo di GL!TCH Society a Ragusa: il prossimo pub talk «Gli Agenti del Potere» (data e sede da definire) e l&#39;archivio completo dell&#39;evento del 12 dicembre 2026.",
     })
 
     writeEntry('manifesti', {

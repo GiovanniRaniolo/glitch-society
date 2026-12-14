@@ -41,7 +41,7 @@ export const agentsPageContent = {
     },
     {
       id: 'gandalf',
-      episode: 'EP. 02 · DATA DA DEFINIRE',
+      episode: 'EP. 02 · DATA E SEDE DA DEFINIRE',
       status: 'building' as const,
       statusLabel: 'IN COSTRUZIONE',
       terminalTitle: 'gandalf@gl!tch: ~/forge',
@@ -56,7 +56,7 @@ export const agentsPageContent = {
         "Il prossimo agente AI in preparazione per l'Episodio 02. Un custode di sistema che rifiuta l'accesso root, smonta le deleghe cieche e difende i permessi minimi. La chat aprirà con il prossimo incontro.",
       logs: [
         'STATUS: IN_COSTRUZIONE — addestramento e guard-rail in corso',
-        'EVENTO: Gli Agenti del Potere · data da definire',
+        'EVENTO: Gli Agenti del Potere · data e sede da definire',
         'TEMA: agenti autonomi, delega e permessi minimi',
       ],
       disabledLabel: 'Chat in costruzione',

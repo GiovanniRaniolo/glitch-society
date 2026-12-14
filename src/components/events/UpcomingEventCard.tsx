@@ -88,7 +88,7 @@ export const UpcomingEventCard = ({ mode = 'home' }: UpcomingEventCardProps) => 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-10">
           {Object.values(details).map((detail, idx) => {
             const IconComponent = getIcon(detail.icon)
-            const isDate = detail.label === 'Quando'
+            const isPending = detail.label === 'Quando' || detail.label === 'Dove'
             return (
               <motion.div
                 key={detail.label}
@@ -97,7 +97,7 @@ export const UpcomingEventCard = ({ mode = 'home' }: UpcomingEventCardProps) => 
                 viewport={{ once: true }}
                 transition={{ duration: 0.35, delay: 0.08 * idx }}
                 className={`bg-white/[0.03] p-5 border transition-colors ${
-                  isDate
+                  isPending
                     ? 'border-primary/60 bg-primary/[0.05]'
                     : 'border-neon-green/20 hover:border-primary/50'
                 }`}
@@ -113,7 +113,7 @@ export const UpcomingEventCard = ({ mode = 'home' }: UpcomingEventCardProps) => 
                     {detail.label}
                   </span>
                 </div>
-                <p className={`font-bold text-lg mb-1 ${isDate ? 'text-primary' : 'text-foreground'}`}>
+                <p className={`font-bold text-lg mb-1 ${isPending ? 'text-primary' : 'text-foreground'}`}>
                   {detail.value}
                 </p>
                 <p className="text-sm text-muted-foreground">{detail.subvalue}</p>
@@ -184,7 +184,7 @@ export const UpcomingEventCard = ({ mode = 'home' }: UpcomingEventCardProps) => 
                   key={social.url}
                   href={social.url}
                   icon={SocialIcon}
-                  variant={social.tone === 'primary' ? 'neonOrange' : 'neonGreen'}
+                  variant="neonGreen"
                 >
                   {social.label}
                 </CtaLink>

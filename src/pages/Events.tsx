@@ -63,7 +63,7 @@ const Events = () => {
               {upcomingEvent.badge}
               <span aria-hidden="true">]</span>
             </span>
-            <span className="font-mono text-xs text-neon-green">DATA DA DEFINIRE // {upcomingEvent.episode}</span>
+            <span className="font-mono text-xs text-neon-green">DATA E SEDE DA DEFINIRE // {upcomingEvent.episode}</span>
           </div>
 
           <UpcomingEventCard mode="page" />

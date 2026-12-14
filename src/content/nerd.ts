@@ -10,7 +10,7 @@ export const nerdContent = {
     'GL!TCH OS 26.12 — avvio',
     '[ OK ] manifesti caricati',
     '[ OK ] codice etico firmato (sola lettura)',
-    '[ OK ] prossimo talk in coda (EP. 02 · data da definire)',
+    '[ OK ] prossimo talk in coda (EP. 02 · data e sede da definire)',
     '[ OK ] modalità nerd attiva',
   ],
   welcome: 'Scrivi help, oppure tocca un comando qui sotto. Esc per uscire.',
@@ -51,6 +51,6 @@ export const nerdContent = {
   matrixStop: 'matrix: fermata.',
   matrixHint: 'tocca o premi un tasto per fermarla',
   beer: ['   .~~~~.', '   i====i_', '   |cccc|_)', '   |cccc|', "   `-==-'"],
-  beerText: 'Birra in fresco per Gli Agenti del Potere (data da definire). Scrivi',
+  beerText: 'Birra in fresco per Gli Agenti del Potere (data e sede da definire). Scrivi',
   hidden: '.birra',
 }

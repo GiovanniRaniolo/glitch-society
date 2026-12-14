@@ -37,8 +37,8 @@ export const upcomingEvent = {
     location: {
       icon: 'mapPin',
       label: 'Dove',
-      value: 'Prima Classe, Ragusa',
-      subvalue: 'Via Ercolano, 7 • 97100 Ragusa (RG)',
+      value: 'Da definire',
+      subvalue: 'Sede ancora da confermare',
     },
     format: {
       icon: 'beer',
@@ -50,7 +50,7 @@ export const upcomingEvent = {
       icon: 'ticket',
       label: 'Ingresso',
       value: 'Gratuito',
-      subvalue: 'Annuncio data sul canale Telegram',
+      subvalue: 'Data e sede sul canale Telegram',
     },
   },
   guest: {
@@ -72,7 +72,7 @@ export const upcomingEvent = {
     full: '/event-poster-ep02-agenti-del-potere.webp',
     width: 960,
     height: 1280,
-    alt: "Locandina del prossimo evento: Gli Agenti del Potere. Un prompt per domarli. Talk su agenti autonomi, delega e controllo (con birra). GL!TCH Society, Prima Classe, Ragusa, prossimamente Episodio 02.",
+    alt: "Locandina del prossimo evento: Gli Agenti del Potere. Un prompt per domarli. Talk su agenti autonomi, delega e controllo (con birra). GL!TCH Society, prossimamente Episodio 02.",
     hint: 'Clicca per ingrandire',
     closeLabel: 'Chiudi la locandina',
   },
@@ -102,12 +102,6 @@ export const upcomingEvent = {
       url: 'https://t.me/glitchsociety_dev',
       icon: 'telegram',
       tone: 'green',
-    },
-    {
-      label: '@primaclasseragusa',
-      url: 'https://www.instagram.com/primaclasseragusa',
-      icon: 'instagram',
-      tone: 'primary',
     },
   ] as const,
 }
@@ -239,7 +233,7 @@ export const eventsPageContent = {
   path: '/eventi',
   pageTitle: 'Eventi — Prossimi incontri e archivio',
   metaDescription:
-    "Gli incontri dal vivo di GL!TCH Society a Ragusa: il prossimo pub talk «Gli Agenti del Potere» (data da definire) e l'archivio completo dell'evento del 12 dicembre 2026.",
+    "Gli incontri dal vivo di GL!TCH Society a Ragusa: il prossimo pub talk «Gli Agenti del Potere» (data e sede da definire) e l'archivio completo dell'evento del 12 dicembre 2026.",
   badge: 'EVENTI',
   title: 'Eventi',
   description:
@@ -251,7 +245,7 @@ export const eventsPageContent = {
   upcomingHeading: {
     kicker: 'PROSSIMI EVENTI',
     title: 'In programma',
-    note: 'Data ancora da definire: appena la fissiamo la pubblichiamo qui e sul canale Telegram.',
+    note: 'Data e sede ancora da definire: appena le fissiamo le pubblichiamo qui e sul canale Telegram.',
   },
   pastHeading: {
     kicker: 'EVENTI PASSATI',

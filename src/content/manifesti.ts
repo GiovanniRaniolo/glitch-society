@@ -45,7 +45,7 @@ export const manifestiPageContent = {
     kicker: 'IN PREPARAZIONE · EP. 02',
     title: 'Gli Agenti del Potere',
     description:
-      "Il prossimo manifesto uscirà dal secondo incontro su agenti AI autonomi, delega, permessi e controllo umano. Appena fissiamo la data la trovi nella pagina Eventi.",
+      "Il prossimo manifesto uscirà dal secondo incontro su agenti AI autonomi, delega, permessi e controllo umano. Appena fissiamo data e sede le trovi nella pagina Eventi.",
     links: [
       { label: 'Vedi il prossimo evento', url: '/eventi#prossimi' },
       { label: 'Gandalf su /agenti', url: '/agenti#gandalf' },
