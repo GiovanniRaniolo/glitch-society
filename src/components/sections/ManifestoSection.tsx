@@ -1,4 +1,5 @@
 import { motion } from "framer-motion";
+import { ArrowRight } from "lucide-react";
 import { manifestoContent } from "@/content/manifesto";
 import { SectionHeader } from "@/components/SectionHeader";
 import { getIcon } from "@/components/icons";
@@ -19,9 +20,8 @@ const staggerContainer = {
 
 export const ManifestoSection = () => {
   return (
-    <section id="mission" className="py-20 scroll-mt-8">
+    <section id="mission" className="py-20 scroll-mt-24">
       <div className="container mx-auto px-4 max-w-6xl">
-        {/* Mission */}
         <SectionHeader
           badge={manifestoContent.mission.badge}
           title={manifestoContent.mission.title}
@@ -29,7 +29,6 @@ export const ManifestoSection = () => {
           className="mb-20"
         />
 
-        {/* Due colonne (T33): Consulenza e Formazione, ognuna con le sue schede */}
         <div className="grid lg:grid-cols-2 gap-12 lg:gap-8">
           {manifestoContent.columns.map((column) => {
             const ColumnIcon = getIcon(column.icon);
@@ -89,25 +88,31 @@ export const ManifestoSection = () => {
                     );
                   })}
                 </motion.div>
-
               </div>
             );
           })}
         </div>
 
-        {/* Pulsante al centro, sotto le due colonne (T37; centrato in T38) */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.5 }}
-          className="mt-12 text-center"
+          className="mt-12 flex flex-col sm:flex-row gap-4 justify-center"
         >
           <CtaLink
             href={manifestoContent.cta.url}
             icon={getIcon(manifestoContent.cta.icon) ?? undefined}
           >
             {manifestoContent.cta.label}
+          </CtaLink>
+          <CtaLink
+            href={manifestoContent.manifestiCta.url}
+            variant="secondary"
+            icon={ArrowRight}
+            iconEnd
+          >
+            {manifestoContent.manifestiCta.label}
           </CtaLink>
         </motion.div>
       </div>

@@ -16,12 +16,18 @@ const ManifestoArticle = () => {
       <Header />
 
       <main className="container mx-auto px-4 py-14 max-w-3xl">
-        <nav aria-label="Breadcrumb" className="mb-6">
+        <nav aria-label="Breadcrumb" className="mb-6 flex flex-wrap items-center gap-2.5">
           <Link
             to={c.breadcrumb.url}
             className="inline-flex items-center font-mono text-xs tracking-wider text-muted-foreground hover:text-primary border border-border hover:border-primary/60 px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
             {c.breadcrumb.label}
+          </Link>
+          <Link
+            to={c.eventLink.url}
+            className="inline-flex items-center font-mono text-xs tracking-wider text-muted-foreground hover:text-primary border border-border hover:border-primary/60 px-3 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            {c.eventLink.label}
           </Link>
         </nav>
 
@@ -174,12 +180,20 @@ const ManifestoArticle = () => {
           </ul>
         </section>
 
-        <Link
-          to={c.cta.url}
-          className="inline-flex items-center gap-2 rounded-lg border border-primary px-6 py-3 font-mono text-sm hover:bg-primary/10 transition-colors"
-        >
-          {c.cta.label} <ArrowRight className="h-4 w-4" aria-hidden />
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            to={c.cta.url}
+            className="inline-flex items-center gap-2 rounded-lg border border-primary px-6 py-3 font-mono text-sm hover:bg-primary/10 transition-colors"
+          >
+            {c.cta.label} <ArrowRight className="h-4 w-4" aria-hidden />
+          </Link>
+          <Link
+            to="/agenti"
+            className="inline-flex items-center gap-2 border border-border px-5 py-3 font-mono text-sm text-muted-foreground hover:text-primary hover:border-primary/60 transition-colors"
+          >
+            Tutti gli agenti <ArrowRight className="h-4 w-4" aria-hidden />
+          </Link>
+        </div>
         <p className="text-xs text-muted-foreground mt-2 font-mono">{c.cta.note}</p>
       </main>
 

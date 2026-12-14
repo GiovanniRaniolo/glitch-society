@@ -521,12 +521,18 @@ const Sarah = () => {
                     <span>{t.eventCard.entry}</span>
                   </li>
                 </ul>
-                <div className="pt-1">
+                <div className="pt-1 flex flex-col gap-2">
                   <Link
                     to={t.eventCard.detailsHref}
                     className="font-mono text-xs font-bold text-primary underline underline-offset-4 hover:text-foreground transition-colors"
                   >
                     {t.eventCard.detailsLabel}
+                  </Link>
+                  <Link
+                    to={t.eventCard.manifestoHref}
+                    className="font-mono text-xs font-semibold text-muted-foreground underline underline-offset-4 hover:text-primary transition-colors"
+                  >
+                    {t.eventCard.manifestoLabel}
                   </Link>
                 </div>
               </div>

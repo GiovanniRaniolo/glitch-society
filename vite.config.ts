@@ -43,6 +43,21 @@ const staticRouteEntries = (): Plugin => ({
       fs.writeFileSync(path.join(dir, 'index.html'), html, 'utf8')
     }
 
+    writeEntry('eventi', {
+      title: 'Eventi — Prossimi incontri e archivio | GL!TCH Society',
+      desc: "Gli incontri dal vivo di GL!TCH Society a Ragusa: il prossimo pub talk «Gli Agenti del Potere» (data da definire) e l&#39;archivio completo dell&#39;evento del 12 dicembre 2026.",
+    })
+
+    writeEntry('manifesti', {
+      title: 'Manifesti — Articoli e documenti del collettivo | GL!TCH Society',
+      desc: "I manifesti e gli articoli long-form di GL!TCH Society: analisi, fonti verificate e media self-hosted nati dai nostri incontri sull&#39;intelligenza artificiale.",
+    })
+
+    writeEntry('agenti', {
+      title: 'Agenti — Sarah Connor e Gandalf | GL!TCH Society',
+      desc: "Gli agenti AI di GL!TCH Society: Sarah Connor ancora disponibile in chat dall&#39;evento del 12 dicembre e Gandalf in costruzione per il prossimo incontro Gli Agenti del Potere.",
+    })
+
     writeEntry('sarah', {
       title: 'Sarah Connor — Ospite AI del 12 dicembre | GL!TCH Society',
       desc: "Parla con Sarah Connor, ospite AI del 12 dicembre al Prima Classe di Ragusa con GL!TCH Society, pronta a mettere alla prova la nostra fiducia nell&#39;AI.",

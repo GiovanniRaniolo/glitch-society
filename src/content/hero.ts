@@ -7,10 +7,7 @@ export const heroContent = {
     part2: "Build the Future"
   },
   subtitle: "Il collettivo che rompe le barriere tra le persone e l'intelligenza artificiale",
-  // Descrizione sull'impatto (T34); prima era il testo di "Chi siamo" (T29)
   description: "Aiutiamo imprese, persone e istituzioni a capire l'intelligenza artificiale e a portarla nei loro processi, produttivi e decisionali. In modo etico, aperto e su misura.",
-  // Riquadro "Con chi costruiamo" (T34), ex "La nostra essenza" di "Chi siamo" (T29).
-  // L'ordine di `values` è l'ordine a schermo (scelto dall'utente: Imprese, Persone, Istituzioni).
   essence: {
     title: "Con chi costruiamo",
     description: "Tre mondi diversi, un solo obiettivo: usare l'AI per lavorare e vivere meglio.",
@@ -33,9 +30,8 @@ export const heroContent = {
     ]
   },
   cta: {
-    // Porta alla sezione del corso/evento nella stessa pagina (T20)
     primary: {
-      label: "Evento 12.12",
+      label: "Prossimo evento",
       url: `#${featuredCourseContent.anchor}`
     },
     secondary: {

@@ -13,14 +13,14 @@ Collegamenti: compiti aperti in [TASKS.md](TASKS.md); istruzioni d'avvio in [REA
 
 | Argomento / parole chiave | Componente | Testi | Note |
 |---|---|---|---|
-| Barra in alto, logo | `sections/Header.tsx` | — | link a `/` |
+| Barra in alto, logo, menu hamburger (mobile + desktop) | `sections/Header.tsx` | `content/header.ts` | link a `/` + drawer con `/`, `/eventi`, `/manifesti`, `/agenti`, Telegram, contatti, Modalità nerd |
 | Hero, "Break the Code", sottotitolo, descrizione, pulsanti | `sections/HeroSection.tsx` | `content/hero.ts` (`heroContent`) | link pulsanti in `cta.*.url`; "Prossimo Evento" → `#next-event` (T20) |
 | Con chi costruiamo (Istituzioni, Imprese, Persone), ex "La nostra essenza", ex "Chi siamo" | `sections/EssenceCard.tsx` (dentro la Hero) | `content/hero.ts` (`heroContent.essence`) | unita alla Hero (T29); testi nuovi (T34) |
 | Modalità nerd (easter egg): terminale a schermo intero, si apre con il codice Konami, scrivendo «nerd», col tasto `, con `#nerd` o toccando il cursore del titolo | `nerd/NerdMode.tsx`, `nerd/MatrixRain.tsx`, `nerd/openNerdMode.ts` | `content/nerd.ts` (+ mission, etica, evento, community) | |
 | Separatore tra sezioni | `sections/SectionDivider.tsx` | — | |
 | Manifesto, mission, principi, colonne Consulenza e Formazione, "Raccontaci il tuo progetto" | `sections/ManifestoSection.tsx` | `content/manifesto.ts` (`manifestoContent`, `columns`) | prima del Corso (T32); due colonne (T33) |
 | Etica, codice etico, Sempre / Mai, finestre terminale | `sections/EthicsSection.tsx` | `content/ethics.ts` (`ethicsContent`, `blocks`, `tone`) | dopo la Mission (T36) |
-| Prossimo evento, ex corso in evidenza, `#next-event`, pub talk Terminator, 12 dicembre, Prima Classe, locandina, RSVP, pulsanti Instagram, stile cyberpunk | `sections/FeaturedCourseSection.tsx` | `content/featuredCourse.ts` (`featuredCourseContent`, id in `anchor`, pulsante in `cta`) | evento T03; RSVP → T45; dopo il 12/12 → T46; sotto le schede il blocco «Dettagli» (`#dettagli`, testi in `about`: estratto della presentazione, temi, etica, per chi, ospite Sarah Connor) |
+| Prossimo evento in home (`#next-event`, EP. 02 «Gli Agenti del Potere», data da definire) | `sections/FeaturedCourseSection.tsx` → `components/events/UpcomingEventCard.tsx` | `content/events.ts` (re-export `content/featuredCourse.ts`) | locandina `event-poster-ep02-agenti-del-potere*.webp`, callout Gandalf in costruzione, link a `/eventi` e `/agenti`; l'archivio del 12/12 è stato spostato su `/eventi` |
 | Community, Telegram | `sections/CommunitySection.tsx` | `content/community.ts` (`communityContent`) | galleria tolta (T06) |
 | Footer, social, email, link legali, copyright | `sections/Footer.tsx` | `content/footer.ts` (`footerContent`) | copyright = anno corrente, calcolato (T04); email da `content/site.ts` (T44) |
 
@@ -49,6 +49,10 @@ Esportazioni raccolte in `src/components/sections/index.ts`; composizione in `sr
 | Rotta | Pagina | Testi |
 |---|---|---|
 | `/` | `src/pages/Index.tsx` | vedi tabella sopra |
+| `/eventi` | `src/pages/Events.tsx` | `content/events.ts` (`UpcomingEventCard` EP. 02 + `PastEventCard` archivio 12.12 spostato dalla home) |
+| `/manifesti` | `src/pages/Manifesti.tsx` | `content/manifesti.ts` (indice manifesti con l'articolo del 12.12; `/manifesto` fa redirect qui) |
+| `/manifesto/di-chi-e-l-intelligenza` | `src/pages/ManifestoArticle.tsx` | `content/manifestoArticle.ts` (articolo long-form self-hosted) |
+| `/agenti` | `src/pages/Agents.tsx` | `content/agents.ts` (Sarah Connor disponibile + Gandalf in costruzione) |
 | `/sarah` | `src/pages/Sarah.tsx` | `content/sarah.ts` (embed inline Cora agente sigillata Sarah Connor) |
 | `/privacy-policy` | `src/pages/PrivacyPolicy.tsx` → `components/LegalPage.tsx` | `content/privacy.ts` (P.IVA → T02) |
 | `/cookie-policy` | `src/pages/CookiePolicy.tsx` → `components/LegalPage.tsx` | `content/cookies.ts` |

@@ -4,6 +4,18 @@
     <loc>https://glitchsociety.dev/</loc>
   </url>
   <url>
+    <loc>https://glitchsociety.dev/eventi</loc>
+  </url>
+  <url>
+    <loc>https://glitchsociety.dev/manifesti</loc>
+  </url>
+  <url>
+    <loc>https://glitchsociety.dev/manifesto/di-chi-e-l-intelligenza</loc>
+  </url>
+  <url>
+    <loc>https://glitchsociety.dev/agenti</loc>
+  </url>
+  <url>
     <loc>https://glitchsociety.dev/sarah</loc>
   </url>
   <url>
@@ -11,8 +23,5 @@
   </url>
   <url>
     <loc>https://glitchsociety.dev/cookie-policy</loc>
-  </url>
-  <url>
-    <loc>https://glitchsociety.dev/manifesto/di-chi-e-l-intelligenza</loc>
   </url>
 </urlset>

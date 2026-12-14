@@ -5,24 +5,23 @@ import type { LucideIcon } from 'lucide-react'
 type CtaLinkProps = {
   href: string
   children: React.ReactNode
-  variant?: 'primary' | 'secondary' | 'telegram' | 'neonGreen' | 'neonPink'
+  variant?: 'primary' | 'secondary' | 'telegram' | 'neonGreen' | 'neonPink' | 'neonOrange'
   icon?: LucideIcon
-  // true = icona dopo il testo (es. freccia)
   iconEnd?: boolean
-  // sm = pulsante compatto dell'intestazione
   size?: 'md' | 'sm'
+  className?: string
 }
 
-// Colori per tipo di pulsante. Forma, misure e animazione sono uguali per tutti.
 const variantClass = {
   primary: 'btn-hard bg-primary text-black border border-primary',
   secondary: 'btn-hard bg-black text-foreground border border-foreground hover:text-primary',
   telegram: 'btn-hard bg-[#2AABEE] text-black border border-[#2AABEE]',
-  // Solo nel box dell'evento (colori della locandina, T03/T47)
   neonGreen:
     'bg-black text-neon-green border border-neon-green/60 hover:bg-neon-green hover:text-black font-mono',
   neonPink:
     'bg-black text-neon-pink border border-neon-pink/60 hover:bg-neon-pink hover:text-black font-mono',
+  neonOrange:
+    'bg-black text-primary border border-primary/60 hover:bg-primary hover:text-black font-mono',
 }
 
 const baseClass =
@@ -35,8 +34,6 @@ const sizeClass = {
 
 const MotionLink = motion.create(Link)
 
-// Scorre con morbidezza fino alla sezione con quell'id (stessa pagina).
-// Chi ha chiesto meno animazioni al sistema ci arriva di colpo.
 const scrollToSection = (event: React.MouseEvent, href: string) => {
   const target = document.getElementById(href.slice(1))
   if (!target) return
@@ -46,11 +43,6 @@ const scrollToSection = (event: React.MouseEvent, href: string) => {
   history.replaceState(null, '', href)
 }
 
-// Pulsante d'azione unico del sito.
-// Link esterno (http…) → nuova scheda; link interno (/…) → navigazione senza ricaricare;
-// link a una sezione della stessa pagina (#id) → scorrimento morbido, stessa scheda;
-// altri link (mailto:, tel:) → stessa scheda, apre il programma di posta o del telefono (T37).
-// Usato da Hero, Manifesto, FeaturedCourse, Community, pagina 404.
 export const CtaLink = ({
   href,
   children,
@@ -58,9 +50,9 @@ export const CtaLink = ({
   icon: Icon,
   iconEnd = false,
   size = 'md',
+  className: extraClass = '',
 }: CtaLinkProps) => {
-  const className = `${baseClass} ${sizeClass[size]} ${variantClass[variant]}`
-  const animation = {}
+  const className = `${baseClass} ${sizeClass[size]} ${variantClass[variant]} ${extraClass}`.trim()
   const iconClass = size === 'sm' ? 'hidden sm:block w-4 h-4' : 'w-5 h-5'
   const content = (
     <>
@@ -72,7 +64,7 @@ export const CtaLink = ({
 
   if (href.startsWith('/')) {
     return (
-      <MotionLink to={href} className={className} {...animation}>
+      <MotionLink to={href} className={className}>
         {content}
       </MotionLink>
     )
@@ -84,7 +76,6 @@ export const CtaLink = ({
         href={href}
         onClick={(event) => scrollToSection(event, href)}
         className={className}
-        {...animation}
       >
         {content}
       </motion.a>
@@ -98,7 +89,6 @@ export const CtaLink = ({
         target="_blank"
         rel="noopener noreferrer"
         className={className}
-        {...animation}
       >
         {content}
       </motion.a>
@@ -106,7 +96,7 @@ export const CtaLink = ({
   }
 
   return (
-    <motion.a href={href} className={className} {...animation}>
+    <motion.a href={href} className={className}>
       {content}
     </motion.a>
   )

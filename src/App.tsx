@@ -1,6 +1,9 @@
 import { Suspense, lazy } from 'react'
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import Index from './pages/Index'
+import Events from './pages/Events'
+import Manifesti from './pages/Manifesti'
+import Agents from './pages/Agents'
 import Sarah from './pages/Sarah'
 import NotFound from './pages/NotFound'
 import PrivacyPolicy from './pages/PrivacyPolicy'
@@ -37,10 +40,14 @@ function AppShell() {
       <IntroOnce>
         <Routes>
           <Route path="/" element={<Index />} />
+          <Route path="/eventi" element={<Events />} />
+          <Route path="/manifesti" element={<Manifesti />} />
+          <Route path="/manifesto" element={<Navigate to="/manifesti" replace />} />
+          <Route path="/manifesto/di-chi-e-l-intelligenza" element={<ManifestoArticle />} />
+          <Route path="/agenti" element={<Agents />} />
           <Route path="/sarah" element={<Sarah />} />
           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
           <Route path="/cookie-policy" element={<CookiePolicy />} />
-          <Route path="/manifesto/di-chi-e-l-intelligenza" element={<ManifestoArticle />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </IntroOnce>

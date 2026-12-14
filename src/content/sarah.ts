@@ -7,8 +7,8 @@ export const sarahContent = {
     "Parla con Sarah Connor, ospite AI del 12 dicembre al Prima Classe di Ragusa con GL!TCH Society, pronta a mettere alla prova la nostra fiducia nell'AI.",
 
   backLink: {
-    label: "Torna all'evento",
-    href: '/#dettagli',
+    label: 'Tutti gli agenti',
+    href: '/agenti',
   },
 
   avatar: {
@@ -82,7 +82,9 @@ export const sarahContent = {
     where: 'Prima Classe · Via Ercolano 7, Ragusa',
     entry: 'Talk + birra · Ingresso gratuito senza prenotazione',
     detailsLabel: "Tutti i dettagli dell'evento",
-    detailsHref: '/#dettagli',
+    detailsHref: '/eventi#evento-12-12',
+    manifestoLabel: 'Leggi il manifesto del 12.12',
+    manifestoHref: '/manifesto/di-chi-e-l-intelligenza',
   },
 
   prompts: {

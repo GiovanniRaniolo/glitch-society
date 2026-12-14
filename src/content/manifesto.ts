@@ -73,5 +73,9 @@ export const manifestoContent = {
     label: "Raccontaci il tuo progetto",
     url: `mailto:${siteContent.contactEmail}`,
     icon: "mail"
+  },
+  manifestiCta: {
+    label: "Leggi i manifesti",
+    url: "/manifesti"
   }
 };

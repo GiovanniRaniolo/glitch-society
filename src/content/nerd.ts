@@ -1,10 +1,3 @@
-// Testi della modalità nerd: il terminale a schermo intero nascosto nel sito (easter egg).
-// Usati da: components/nerd/NerdMode.tsx. I contenuti di mission, etica, evento, community e partner
-// arrivano dai rispettivi file in content/, così il terminale resta allineato alla pagina.
-//
-// Come si apre: codice Konami (↑ ↑ ↓ ↓ ← → ← → B A), scrivendo «nerd» sulla pagina,
-// con il tasto ` (o ~), dall'indirizzo con #nerd, oppure toccando il cursore che lampeggia nel titolo.
-
 export const nerdContent = {
   windowTitle: 'ospite@gl!tch: ~',
   user: 'ospite',
@@ -15,26 +8,27 @@ export const nerdContent = {
   openLabel: 'Apri il terminale nascosto',
   boot: [
     'GL!TCH OS 26.12 — avvio',
-    '[ OK ] manifesto caricato',
+    '[ OK ] manifesti caricati',
     '[ OK ] codice etico firmato (sola lettura)',
-    '[ OK ] birra in fresco per il 12 dicembre',
+    '[ OK ] prossimo talk in coda (EP. 02 · data da definire)',
     '[ OK ] modalità nerd attiva',
   ],
   welcome: 'Scrivi help, oppure tocca un comando qui sotto. Esc per uscire.',
-  // Comandi mostrati come pulsanti sotto la riga di comando (utili soprattutto da telefono)
-  quick: ['help', 'evento', 'mission', 'etica', 'community', 'contatti', 'matrix', 'exit'],
+  quick: ['help', 'eventi', 'manifesti', 'agenti', 'mission', 'etica', 'matrix', 'exit'],
   help: [
     { cmd: 'chi-siamo', text: 'chi siamo e con chi lavoriamo' },
     { cmd: 'mission', text: "consulenza e formazione sull'AI" },
     { cmd: 'etica', text: 'cosa facciamo sempre e cosa mai' },
-    { cmd: 'evento', text: "l'evento del 12 dicembre" },
+    { cmd: 'eventi', text: 'prossimo evento (EP. 02) e archivio del 12 dicembre' },
+    { cmd: 'manifesti', text: 'gli articoli e i documenti del collettivo (/manifesti)' },
+    { cmd: 'agenti', text: 'Sarah Connor (disponibile) e Gandalf (in costruzione)' },
     { cmd: 'sarah', text: "apre la chat con l'ospite AI Sarah Connor (/sarah)" },
     { cmd: 'community', text: 'il canale Telegram' },
     { cmd: 'partner', text: 'chi costruisce con noi' },
     { cmd: 'contatti', text: 'come scriverci' },
     { cmd: 'entra', text: 'apre il canale Telegram' },
     { cmd: 'mail', text: 'apre una mail per noi' },
-    { cmd: 'vai', text: 'vai evento, sarah, mission, etica, community, partner o home: esce dal terminale e va lì' },
+    { cmd: 'vai', text: 'vai eventi, manifesti, agenti, sarah, evento, mission, etica, community, partner o home' },
     { cmd: 'ls', text: 'elenca i file; cat <file> li legge' },
     { cmd: 'glitch', text: 'rompe lo schermo, per un attimo' },
     { cmd: 'matrix', text: 'pioggia di codice; un tocco o un tasto la ferma' },
@@ -45,20 +39,18 @@ export const nerdContent = {
   ],
   helpFooter: 'Tab completa i comandi. Ogni comando in arancione si può anche toccare.',
   notFound: (cmd: string) => `comando non trovato: ${cmd}. Scrivi help.`,
-  // seguito dal comando cliccabile «entra»
   whoami: 'ospite. Per entrare nella community scrivi',
   sudo: 'Permesso negato: qui root non esiste. Le regole le trovi in etica.',
   rm: 'Niente da cancellare: il codice etico è in sola lettura.',
   catMissing: (file: string) => `cat: ${file}: file non trovato. Prova ls.`,
   catUsage: 'uso: cat <file>. Prova ls.',
-  gotoUsage: 'uso: vai <evento|sarah|mission|etica|community|partner|home>',
+  gotoUsage: 'uso: vai <eventi|manifesti|agenti|sarah|evento|mission|etica|community|partner|home>',
   gotoMissing: (where: string) => `vai: ${where}: sezione non trovata.`,
   opening: (what: string) => `apro ${what} in una nuova scheda…`,
   reducedMotion: 'Animazioni ridotte dal sistema: niente effetti, solo testo.',
   matrixStop: 'matrix: fermata.',
   matrixHint: 'tocca o premi un tasto per fermarla',
   beer: ['   .~~~~.', '   i====i_', '   |cccc|_)', '   |cccc|', "   `-==-'"],
-  // seguito dal comando cliccabile «evento»
-  beerText: 'Il pub talk del 12 dicembre è già in archivio. Scrivi',
+  beerText: 'Birra in fresco per Gli Agenti del Potere (data da definire). Scrivi',
   hidden: '.birra',
 }

@@ -4,8 +4,12 @@ import { siteContent } from "./site";
 // Usato da: pages/ManifestoArticle.tsx (vedi MAP.md).
 export const manifestoArticleContent = {
   breadcrumb: {
-    label: "← Evento 12.12",
-    url: "/#next-event"
+    label: "← Manifesti",
+    url: "/manifesti"
+  },
+  eventLink: {
+    label: "Evento 12.12",
+    url: "/eventi#evento-12-12"
   },
   title: "Di chi è l'intelligenza che usiamo",
   kicker: "DAL TALK DEL 12 DICEMBRE 2026 // PRIMA CLASSE, RAGUSA",

@@ -6,7 +6,9 @@ import { nerdContent as t } from '@/content/nerd'
 import { heroContent } from '@/content/hero'
 import { manifestoContent } from '@/content/manifesto'
 import { ethicsContent } from '@/content/ethics'
-import { featuredCourseContent as ev } from '@/content/featuredCourse'
+import { upcomingEvent as ev, pastEvent1212 } from '@/content/events'
+import { manifestiPageContent } from '@/content/manifesti'
+import { agentsPageContent } from '@/content/agents'
 import { communityContent } from '@/content/community'
 import { partnersContent } from '@/content/partners'
 import { siteContent } from '@/content/site'
@@ -29,11 +31,23 @@ const SECTIONS: Record<string, string> = {
   home: '',
 }
 
+const PAGE_ROUTES: Record<string, string> = {
+  eventi: '/eventi',
+  events: '/eventi',
+  manifesti: '/manifesti',
+  manifesto: '/manifesti',
+  agenti: '/agenti',
+  agents: '/agenti',
+  sarah: '/sarah',
+}
+
 const FILES: Record<string, string> = {
   'chi-siamo.txt': 'chi-siamo',
   'mission.txt': 'mission',
   'etica.txt': 'etica',
-  'evento.txt': 'evento',
+  'eventi.txt': 'eventi',
+  'manifesti.txt': 'manifesti',
+  'agenti.txt': 'agenti',
   'community.txt': 'community',
   'partner.txt': 'partner',
   'contatti.txt': 'contatti',
@@ -45,7 +59,11 @@ const ALIASES: Record<string, string> = {
   '?': 'help',
   about: 'chi-siamo',
   ethics: 'etica',
-  event: 'evento',
+  event: 'eventi',
+  evento: 'eventi',
+  events: 'eventi',
+  manifesto: 'manifesti',
+  agents: 'agenti',
   contact: 'contatti',
   partners: 'partner',
   join: 'entra',
@@ -63,7 +81,9 @@ const COMMANDS = [
   'chi-siamo',
   'mission',
   'etica',
-  'evento',
+  'eventi',
+  'manifesti',
+  'agenti',
   'sarah',
   'community',
   'partner',
@@ -207,9 +227,10 @@ export const NerdMode = () => {
 
   const goTo = useCallback(
     (where: string) => {
-      if (where === 'sarah') {
+      const pageRoute = PAGE_ROUTES[where]
+      if (pageRoute) {
         close()
-        navigate('/sarah')
+        navigate(pageRoute)
         return
       }
       const anchor = SECTIONS[where]
@@ -314,12 +335,12 @@ export const NerdMode = () => {
             ]),
           )
           break
-        case 'evento': {
+        case 'eventi': {
           const d = ev.details
           print(
             <span className="text-muted-foreground">{ev.statusLines.join('  ·  ')}</span>,
             <Title>
-              {ev.title.line1} <span className="text-neon-pink">{ev.title.line2}</span>{' '}
+              {ev.title.line1} <span className="text-primary">{ev.title.line2}</span>{' '}
               <span className="text-neon-green">{ev.title.line3}</span>
             </Title>,
             <span>{ev.subtitle}</span>,
@@ -336,16 +357,53 @@ export const NerdMode = () => {
                 <span className="text-neon-green">[{n.label}]</span> {n.text}
               </span>
             )),
+            <span className="text-muted-foreground mt-1 block">
+              Archivio {pastEvent1212.episode}: {pastEvent1212.title.line1} {pastEvent1212.title.line2}{' '}
+              {pastEvent1212.title.line3} ({pastEvent1212.details.date.value})
+            </span>,
             <span>
-              Diario:{' '}
-              <a className="text-primary underline underline-offset-4" href={ev.cta.url}>
-                {ev.cta.label}
-              </a>
-              {' · '}Locandina:{' '}
+              Locandina EP. 02:{' '}
               <a className="text-primary underline underline-offset-4" href={ev.poster.full} target="_blank" rel="noopener noreferrer">
                 {ev.poster.full.slice(1)}
               </a>
-              . Vuoi vederlo nella pagina? {cmd('vai evento')}
+              . Apri la pagina completa: {cmd('vai eventi')}
+            </span>,
+          )
+          break
+        }
+        case 'manifesti': {
+          const f = manifestiPageContent.featured
+          print(
+            <Title>{manifestiPageContent.title}</Title>,
+            <span className="text-muted-foreground">{manifestiPageContent.description}</span>,
+            <span className="text-primary mt-2 block">
+              ## {f.number} · {f.title} ({f.date})
+            </span>,
+            <span className="text-muted-foreground">{f.lede}</span>,
+            <span>
+              Articolo:{' '}
+              <a className="text-primary underline underline-offset-4" href={f.url}>
+                {f.url}
+              </a>
+              {' · '}Apri la pagina: {cmd('vai manifesti')}
+            </span>,
+          )
+          break
+        }
+        case 'agenti': {
+          print(
+            <Title>{agentsPageContent.title}</Title>,
+            ...agentsPageContent.agents.map((a) => (
+              <span>
+                <span className={a.status === 'online' ? 'text-neon-green' : 'text-primary'}>
+                  [{a.statusLabel}]
+                </span>{' '}
+                <span className="text-foreground">{a.name}</span>{' '}
+                <span className="text-muted-foreground">— {a.role}</span>
+              </span>
+            )),
+            <span>
+              Apri la pagina: {cmd('vai agenti')} oppure chatta con {cmd('sarah')}.
             </span>,
           )
           break
@@ -480,7 +538,7 @@ export const NerdMode = () => {
             <pre className="text-primary leading-tight">{t.beer.join('\n')}</pre>,
             <span>
               {t.beerText}{' '}
-              {cmd('evento')}.
+              {cmd('eventi')}.
             </span>,
           )
           break
