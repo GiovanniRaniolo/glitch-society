@@ -39,6 +39,7 @@ const PAGE_ROUTES: Record<string, string> = {
   agenti: '/agenti',
   agents: '/agenti',
   sarah: '/sarah',
+  gandalf: '/gandalf',
 }
 
 const FILES: Record<string, string> = {
@@ -85,6 +86,7 @@ const COMMANDS = [
   'manifesti',
   'agenti',
   'sarah',
+  'gandalf',
   'community',
   'partner',
   'contatti',
@@ -403,7 +405,7 @@ export const NerdMode = () => {
               </span>
             )),
             <span>
-              Apri la pagina: {cmd('vai agenti')} oppure chatta con {cmd('sarah')}.
+              Apri la pagina: {cmd('vai agenti')} oppure chatta con {cmd('sarah')} o {cmd('gandalf')}.
             </span>,
           )
           break
@@ -472,6 +474,9 @@ export const NerdMode = () => {
           break
         case 'sarah':
           goTo('sarah')
+          break
+        case 'gandalf':
+          goTo('gandalf')
           break
         case 'vai':
           goTo(arg === '..' || arg === '~' ? 'home' : arg)
@@ -571,7 +576,7 @@ export const NerdMode = () => {
       options = COMMANDS.filter((c) => c.startsWith(parts[0].toLowerCase()))
     } else {
       const head = ALIASES[parts[0].toLowerCase()] ?? parts[0].toLowerCase()
-      const pool = head === 'cat' ? Object.keys(FILES) : head === 'vai' ? ['evento', 'sarah', 'mission', 'etica', 'community', 'partner', 'home'] : []
+      const pool = head === 'cat' ? Object.keys(FILES) : head === 'vai' ? ['eventi', 'manifesti', 'agenti', 'sarah', 'gandalf', 'evento', 'mission', 'etica', 'community', 'partner', 'home'] : []
       prefix = parts.slice(0, -1).join(' ') + ' '
       options = pool.filter((p) => p.startsWith(parts[parts.length - 1]))
     }

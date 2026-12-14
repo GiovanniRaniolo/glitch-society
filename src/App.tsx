@@ -5,6 +5,7 @@ import Events from './pages/Events'
 import Manifesti from './pages/Manifesti'
 import Agents from './pages/Agents'
 import Sarah from './pages/Sarah'
+import Gandalf from './pages/Gandalf'
 import NotFound from './pages/NotFound'
 import PrivacyPolicy from './pages/PrivacyPolicy'
 import CookiePolicy from './pages/CookiePolicy'
@@ -46,6 +47,7 @@ function AppShell() {
           <Route path="/manifesto/di-chi-e-l-intelligenza" element={<ManifestoArticle />} />
           <Route path="/agenti" element={<Agents />} />
           <Route path="/sarah" element={<Sarah />} />
+          <Route path="/gandalf" element={<Gandalf />} />
           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
           <Route path="/cookie-policy" element={<CookiePolicy />} />
           <Route path="*" element={<NotFound />} />

@@ -28,7 +28,7 @@ export const headerContent = {
     {
       label: "Agenti",
       path: "/agenti",
-      description: "Sarah Connor attiva · Gandalf in costruzione",
+      description: "Sarah Connor e Gandalf attivi in chat",
     },
   ],
   contact: {

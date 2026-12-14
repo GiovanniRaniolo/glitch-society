@@ -52,8 +52,9 @@ Esportazioni raccolte in `src/components/sections/index.ts`; composizione in `sr
 | `/eventi` | `src/pages/Events.tsx` | `content/events.ts` (`UpcomingEventCard` EP. 02 + `PastEventCard` archivio 12.12 spostato dalla home) |
 | `/manifesti` | `src/pages/Manifesti.tsx` | `content/manifesti.ts` (indice manifesti con l'articolo del 12.12; `/manifesto` fa redirect qui) |
 | `/manifesto/di-chi-e-l-intelligenza` | `src/pages/ManifestoArticle.tsx` | `content/manifestoArticle.ts` (articolo long-form self-hosted) |
-| `/agenti` | `src/pages/Agents.tsx` | `content/agents.ts` (Sarah Connor disponibile + Gandalf in costruzione) |
+| `/agenti` | `src/pages/Agents.tsx` | `content/agents.ts` (Sarah Connor e Gandalf disponibili in chat) |
 | `/sarah` | `src/pages/Sarah.tsx` | `content/sarah.ts` (embed inline Cora agente sigillata Sarah Connor) |
+| `/gandalf` | `src/pages/Gandalf.tsx` | `content/gandalf.ts` (embed inline Cora agente sigillato Gandalf) |
 | `/privacy-policy` | `src/pages/PrivacyPolicy.tsx` → `components/LegalPage.tsx` | `content/privacy.ts` (P.IVA → T02) |
 | `/cookie-policy` | `src/pages/CookiePolicy.tsx` → `components/LegalPage.tsx` | `content/cookies.ts` |
 | `*` (404) | `src/pages/NotFound.tsx` | `content/notFound.ts` (`notFoundContent`) |

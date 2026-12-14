@@ -1,6 +1,6 @@
 import { motion } from 'framer-motion'
 import { Link } from 'react-router-dom'
-import { ArrowRight, Send, Wrench } from 'lucide-react'
+import { ArrowRight, Send } from 'lucide-react'
 import { upcomingEvent } from '@/content/events'
 import { CtaLink } from '@/components/CtaLink'
 import { ImageLightbox } from '@/components/ImageLightbox'
@@ -123,35 +123,45 @@ export const UpcomingEventCard = ({ mode = 'home' }: UpcomingEventCardProps) => 
         </div>
 
         <div className="border-t border-dashed border-neon-green/30 pt-8 mb-10 space-y-6">
-          <div className="border border-dashed border-primary/60 bg-primary/[0.05] p-5 md:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 md:gap-6">
-            <div className="flex items-start gap-4 min-w-0">
-              <img
-                src={guest.avatar.src}
-                alt={guest.avatar.alt}
-                width={56}
-                height={56}
-                loading="lazy"
-                className="w-14 h-14 shrink-0 object-cover border border-primary/70 bg-black"
-              />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2 mb-1">
-                  <span className="font-mono text-sm text-primary">&gt; {guest.label}:</span>
-                  <span className="inline-flex items-center gap-1.5 border border-primary/60 bg-black px-2 py-0.5 font-mono text-[11px] text-primary">
-                    <Wrench className="w-3 h-3" aria-hidden="true" />
-                    {guest.status}
-                  </span>
-                </div>
-                <p className="text-foreground text-base md:text-lg leading-snug">{guest.text}</p>
+          <div className="border border-primary/60 bg-primary/[0.06] p-5 md:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4 md:gap-6">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-sm text-primary">&gt; {guest.label}:</span>
+                <span className="inline-flex items-center gap-1.5 border border-neon-green/60 bg-neon-green/10 px-2 py-0.5 font-mono text-[11px] font-semibold text-neon-green">
+                  <span className="w-1.5 h-1.5 rounded-full bg-neon-green" aria-hidden="true" />
+                  {guest.status}
+                </span>
               </div>
+              <p className="text-foreground text-base md:text-lg leading-snug">{guest.text}</p>
+              <Link
+                to={guest.allAgentsUrl}
+                className="inline-block font-mono text-xs text-muted-foreground underline underline-offset-4 hover:text-primary transition-colors"
+              >
+                {guest.allAgentsLabel} →
+              </Link>
             </div>
 
-            <Link
-              to={guest.cta.url}
-              className="shrink-0 inline-flex items-center justify-center gap-2 border border-primary/80 hover:border-primary bg-black text-primary hover:bg-primary hover:text-black px-4 py-3 font-mono text-sm font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <span>{guest.cta.label}</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </Link>
+            <div className="shrink-0">
+              <Link
+                to={guest.cta.url}
+                className="group inline-flex w-full sm:w-auto items-stretch border border-primary/80 hover:border-primary bg-black text-primary font-mono text-sm font-semibold shadow-[3px_3px_0_0_hsl(var(--primary)/0.45)] hover:shadow-[5px_5px_0_0_hsl(var(--primary)/0.45)] hover:-translate-x-0.5 hover:-translate-y-0.5 active:translate-x-[3px] active:translate-y-[3px] active:shadow-none transition-[transform,box-shadow,border-color] duration-150 motion-reduce:transition-none motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+              >
+                <span className="w-12 h-12 shrink-0 overflow-hidden bg-[#080808] border-r border-primary/80 group-hover:border-primary transition-colors duration-150">
+                  <img
+                    src={guest.avatar.src}
+                    alt=""
+                    width={48}
+                    height={48}
+                    aria-hidden="true"
+                    className="w-full h-full object-cover block"
+                  />
+                </span>
+                <span className="flex-1 inline-flex items-center justify-center gap-2 px-4 sm:px-5 whitespace-nowrap bg-black text-primary group-hover:bg-primary group-hover:text-black transition-colors duration-150">
+                  <span>{guest.cta.label}</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </span>
+              </Link>
+            </div>
           </div>
 
           <div className="flex flex-col sm:flex-row flex-wrap gap-4 items-stretch sm:items-center">

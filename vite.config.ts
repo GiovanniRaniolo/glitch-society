@@ -55,12 +55,17 @@ const staticRouteEntries = (): Plugin => ({
 
     writeEntry('agenti', {
       title: 'Agenti — Sarah Connor e Gandalf | GL!TCH Society',
-      desc: "Gli agenti AI di GL!TCH Society: Sarah Connor ancora disponibile in chat dall&#39;evento del 12 dicembre e Gandalf in costruzione per il prossimo incontro Gli Agenti del Potere.",
+      desc: "Gli agenti AI di GL!TCH Society: parla in chat con Sarah Connor (Evento 12.12) e Gandalf (Gli Agenti del Potere).",
     })
 
     writeEntry('sarah', {
       title: 'Sarah Connor — Ospite AI del 12 dicembre | GL!TCH Society',
       desc: "Parla con Sarah Connor, ospite AI del 12 dicembre al Prima Classe di Ragusa con GL!TCH Society, pronta a mettere alla prova la nostra fiducia nell&#39;AI.",
+    })
+
+    writeEntry('gandalf', {
+      title: 'Gandalf — Ospite AI · Gli Agenti del Potere | GL!TCH Society',
+      desc: "Parla con Gandalf, ospite AI del secondo incontro GL!TCH Society «Gli Agenti del Potere»: un custode di sistema contro deleghe cieche e accesso root.",
     })
 
     writeEntry('manifesto/di-chi-e-l-intelligenza', {

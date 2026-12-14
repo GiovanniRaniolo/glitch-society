@@ -48,7 +48,7 @@ export const manifestiPageContent = {
       "Il prossimo manifesto uscirà dal secondo incontro su agenti AI autonomi, delega, permessi e controllo umano. Appena fissiamo data e sede le trovi nella pagina Eventi.",
     links: [
       { label: 'Vedi il prossimo evento', url: '/eventi#prossimi' },
-      { label: 'Gandalf su /agenti', url: '/agenti#gandalf' },
+      { label: 'Parla con Gandalf', url: '/gandalf' },
     ],
   },
 }

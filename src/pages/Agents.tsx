@@ -6,6 +6,27 @@ import { PageMeta } from '@/components/PageMeta'
 import { Badge } from '@/components/Badge'
 import { agentsPageContent as c } from '@/content/agents'
 
+const ACCENT_STYLES = {
+  pink: {
+    onlineFrame: 'border border-neon-pink/60 shadow-[0_0_50px_hsl(var(--neon-pink)/0.14)]',
+    buildingFrame: 'border border-dashed border-neon-pink/60 shadow-[0_0_40px_hsl(var(--neon-pink)/0.1)]',
+    barBorder: 'border-neon-pink/25',
+    dot: 'bg-neon-pink/80',
+    avatarBorder: 'border-neon-pink/70',
+    episodeText: 'text-neon-pink',
+    cta: 'bg-neon-pink text-black border border-neon-pink',
+  },
+  orange: {
+    onlineFrame: 'border border-primary/60 shadow-[0_0_50px_hsl(var(--primary)/0.14)]',
+    buildingFrame: 'border border-dashed border-primary/60 shadow-[0_0_40px_hsl(var(--primary)/0.1)]',
+    barBorder: 'border-primary/25',
+    dot: 'bg-primary/80',
+    avatarBorder: 'border-primary/70',
+    episodeText: 'text-primary',
+    cta: 'bg-primary text-black border border-primary',
+  },
+} as const
+
 const Agents = () => {
   return (
     <div className="min-h-screen bg-background bg-grid text-foreground overflow-x-hidden">
@@ -31,27 +52,20 @@ const Agents = () => {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
           {c.agents.map((agent) => {
             const isOnline = agent.status === 'online'
+            const tone = ACCENT_STYLES[agent.accent]
             return (
               <article
                 key={agent.id}
                 id={agent.id}
                 className={`scroll-mt-24 bg-black flex flex-col relative overflow-hidden ${
-                  isOnline
-                    ? 'border border-neon-pink/60 shadow-[0_0_50px_hsl(var(--neon-pink)/0.14)]'
-                    : 'border border-dashed border-primary/60 shadow-[0_0_40px_hsl(var(--primary)/0.1)]'
+                  isOnline ? tone.onlineFrame : tone.buildingFrame
                 }`}
               >
                 <div
-                  className={`flex items-center justify-between gap-3 px-5 py-3 border-b bg-white/[0.03] font-mono text-xs ${
-                    isOnline ? 'border-neon-pink/25' : 'border-primary/25'
-                  }`}
+                  className={`flex items-center justify-between gap-3 px-5 py-3 border-b bg-white/[0.03] font-mono text-xs ${tone.barBorder}`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                        isOnline ? 'bg-neon-pink/80' : 'bg-primary/80'
-                      }`}
-                    />
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${tone.dot}`} />
                     <span className="w-2.5 h-2.5 rounded-full bg-yellow-400/80 shrink-0" />
                     <span className="w-2.5 h-2.5 rounded-full bg-neon-green/80 shrink-0" />
                     <span className="ml-2 text-muted-foreground truncate">{agent.terminalTitle}</span>
@@ -78,9 +92,7 @@ const Agents = () => {
                 <div className="relative p-6 md:p-8 flex-1 flex flex-col">
                   <div className="flex items-start gap-5 mb-6">
                     <div
-                      className={`w-24 h-24 sm:w-28 sm:h-28 shrink-0 overflow-hidden bg-[#080808] border ${
-                        isOnline ? 'border-neon-pink/70' : 'border-primary/70'
-                      }`}
+                      className={`w-24 h-24 sm:w-28 sm:h-28 shrink-0 overflow-hidden bg-[#080808] border ${tone.avatarBorder}`}
                     >
                       <img
                         src={agent.avatar.src}
@@ -94,11 +106,7 @@ const Agents = () => {
                     </div>
 
                     <div className="min-w-0">
-                      <p
-                        className={`font-mono text-xs mb-1.5 ${
-                          isOnline ? 'text-neon-pink' : 'text-primary'
-                        }`}
-                      >
+                      <p className={`font-mono text-xs mb-1.5 ${tone.episodeText}`}>
                         {agent.episode}
                       </p>
                       <h2 className="font-display text-3xl text-foreground leading-tight mb-1.5">
@@ -127,7 +135,7 @@ const Agents = () => {
                     {isOnline && agent.primaryAction ? (
                       <Link
                         to={agent.primaryAction.url}
-                        className="btn-hard w-full inline-flex items-center justify-center gap-2.5 bg-neon-pink text-black border border-neon-pink px-6 py-3.5 font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-green focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+                        className={`btn-hard w-full inline-flex items-center justify-center gap-2.5 px-6 py-3.5 font-mono text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-green focus-visible:ring-offset-2 focus-visible:ring-offset-black ${tone.cta}`}
                       >
                         <MessageSquare className="w-4 h-4" aria-hidden="true" />
                         <span>{agent.primaryAction.label}</span>

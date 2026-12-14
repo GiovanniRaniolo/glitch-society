@@ -1,10 +1,37 @@
 import { sarahContent } from './sarah'
+import { gandalfContent } from './gandalf'
+
+export type AgentAccent = 'pink' | 'orange'
+
+export type AgentCardEntry = {
+  id: string
+  episode: string
+  status: 'online' | 'building'
+  statusLabel: string
+  accent: AgentAccent
+  terminalTitle: string
+  name: string
+  role: string
+  avatar: {
+    src: string
+    alt: string
+    pixelated: boolean
+  }
+  description: string
+  logs: string[]
+  primaryAction?: {
+    label: string
+    url: string
+  }
+  disabledLabel?: string
+  links: { label: string; url: string }[]
+}
 
 export const agentsPageContent = {
   path: '/agenti',
   pageTitle: 'Agenti — Sarah Connor e Gandalf',
   metaDescription:
-    "Gli agenti AI di GL!TCH Society: Sarah Connor ancora disponibile in chat dall'evento del 12 dicembre e Gandalf in costruzione per il prossimo incontro Gli Agenti del Potere.",
+    "Gli agenti AI di GL!TCH Society: parla in chat con Sarah Connor (Evento 12.12) e Gandalf (Gli Agenti del Potere).",
   badge: 'AGENTI',
   title: 'Agenti',
   description:
@@ -13,8 +40,9 @@ export const agentsPageContent = {
     {
       id: 'sarah',
       episode: 'EP. 01 · 12.12.2026',
-      status: 'online' as const,
+      status: 'online',
       statusLabel: 'DISPONIBILE',
+      accent: 'pink',
       terminalTitle: 'sarah@gl!tch: ~/channel',
       name: 'Sarah Connor',
       role: 'Ospite AI · Terminator è già qui. Ma è noioso.',
@@ -42,30 +70,34 @@ export const agentsPageContent = {
     {
       id: 'gandalf',
       episode: 'EP. 02 · DATA E SEDE DA DEFINIRE',
-      status: 'building' as const,
-      statusLabel: 'IN COSTRUZIONE',
-      terminalTitle: 'gandalf@gl!tch: ~/forge',
+      status: 'online',
+      statusLabel: 'DISPONIBILE',
+      accent: 'orange',
+      terminalTitle: gandalfContent.terminal.title,
       name: 'Gandalf',
       role: 'Ospite AI · Gli Agenti del Potere',
       avatar: {
-        src: '/gandalf-avatar.webp',
-        alt: 'Ritratto halftone di Gandalf dalla locandina Gli Agenti del Potere',
+        src: gandalfContent.avatar.src,
+        alt: gandalfContent.avatar.alt,
         pixelated: false,
       },
       description:
-        "Il prossimo agente AI in preparazione per l'Episodio 02. Un custode di sistema che rifiuta l'accesso root, smonta le deleghe cieche e difende i permessi minimi. La chat aprirà con il prossimo incontro.",
+        "L'agente AI del secondo incontro «Gli Agenti del Potere». Un custode di sistema che rifiuta l'accesso root, smonta le deleghe cieche e difende i permessi minimi. La chat è già aperta.",
       logs: [
-        'STATUS: IN_COSTRUZIONE — addestramento e guard-rail in corso',
+        'STATUS: ONLINE — chat pubblica attiva',
         'EVENTO: Gli Agenti del Potere · data e sede da definire',
         'TEMA: agenti autonomi, delega e permessi minimi',
       ],
-      disabledLabel: 'Chat in costruzione',
+      primaryAction: {
+        label: 'Parla con Gandalf',
+        url: '/gandalf',
+      },
       links: [
         { label: 'Prossimo evento', url: '/eventi#prossimi' },
         { label: 'Avvisami su Telegram', url: 'https://t.me/glitchsociety_dev' },
       ],
     },
-  ],
+  ] as AgentCardEntry[],
   ethicsNote: {
     prompt: 'gl!tch@society:~$ cat trasparenza.txt',
     text: "Nel nostro codice etico dichiariamo sempre quando un'interazione avviene con un sistema AI. Nessuna imitazione nascosta: l'ultima parola e la responsabilità restano alle persone.",

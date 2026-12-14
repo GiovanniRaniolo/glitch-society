@@ -54,17 +54,19 @@ export const upcomingEvent = {
     },
   },
   guest: {
-    label: 'Ospite AI in costruzione',
-    status: 'IN COSTRUZIONE',
+    label: 'Ospite AI',
+    status: 'ONLINE',
     name: 'Gandalf',
-    text: 'Gandalf è in officina per la serata: un custode di sistema che rifiuta il potere assoluto e difende i permessi minimi.',
+    text: 'Gandalf è già online in attesa della serata: un custode di sistema che rifiuta il potere assoluto e difende i permessi minimi.',
+    allAgentsLabel: 'Vedi tutti gli agenti',
+    allAgentsUrl: '/agenti',
     avatar: {
       src: '/gandalf-avatar.webp',
       alt: 'Ritratto halftone di Gandalf dalla locandina Gli Agenti del Potere',
     },
     cta: {
-      label: 'Vai agli agenti',
-      url: '/agenti#gandalf',
+      label: 'Parla con Gandalf',
+      url: '/gandalf',
     },
   },
   poster: {
@@ -265,7 +267,7 @@ export const eventsPageContent = {
       {
         kicker: 'AGENTI',
         title: 'Incontra gli agenti delle serate',
-        description: 'Sarah Connor è ancora disponibile in chat; Gandalf è in costruzione per l’Episodio 02.',
+        description: 'Sarah Connor e Gandalf sono entrambi disponibili in chat pubblica.',
         label: 'Vai agli agenti',
         url: '/agenti',
       },
